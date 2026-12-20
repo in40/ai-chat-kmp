@@ -49,6 +49,8 @@ android {
     namespace = "com.in40.aichat.kmp.shared"
     compileSdk = libs.versions.compileSdk.get().toInt()
     defaultConfig { minSdk = libs.versions.minSdk.get().toInt() }
+    sourceSets["main"].jniLibs.srcDirs("src/androidMain/jniLibs")
+    sourceSets["main"].assets.srcDirs("src/androidMain/assets")
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

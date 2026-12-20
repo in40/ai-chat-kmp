@@ -15,3 +15,8 @@ xcuserdata/
 *.xcuserstate
 iosApp/build/
 shared/build/xcode-frameworks/
+
+# Тяжёлые артефакты sherpa-onnx — накатывать scripts/sync_tts_assets.sh
+shared/src/androidMain/jniLibs/
+shared/src/androidMain/assets/
+shared/src/androidMain/kotlin/com/k2fsa/

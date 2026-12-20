@@ -37,6 +37,8 @@ import com.in40.aichat.kmp.shared.net.Role
 import com.in40.aichat.kmp.shared.settings.AppSettings
 import com.in40.aichat.kmp.shared.settings.SettingsRepository
 import com.in40.aichat.kmp.shared.settings.platformSettingsStore
+import com.in40.aichat.kmp.shared.tts.Tts
+import com.in40.aichat.kmp.shared.tts.createTts
 import kotlinx.coroutines.launch
 
 /** Общий корень UI: чат поверх общего Ktor+SQLDelight; настройки — вторым экраном. */
@@ -49,18 +51,20 @@ fun App() {
             SettingsScreen(settingsRepo) { showSettings = false }
         } else {
             val chat = remember { ChatController(settingsRepo) }
-            ChatScreen(chat, onOpenSettings = { showSettings = true })
+            val tts = remember { createTts() }
+            ChatScreen(chat, tts, onOpenSettings = { showSettings = true })
         }
     }
 }
 
 @Composable
-private fun ChatScreen(chat: ChatController, onOpenSettings: () -> Unit) {
+private fun ChatScreen(chat: ChatController, tts: Tts, onOpenSettings: () -> Unit) {
     val messages by chat.messages.collectAsState()
     val streamingText by chat.streamingText.collectAsState()
     val streaming by chat.streaming.collectAsState()
     val error by chat.error.collectAsState()
     var input by remember { mutableStateOf("") }
+    var speakingContent by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
 
@@ -85,9 +89,28 @@ private fun ChatScreen(chat: ChatController, onOpenSettings: () -> Unit) {
                 state = listState,
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                items(messages) { MessageBubble(it) }
+                items(messages) { msg ->
+                    MessageRow(
+                        message = msg,
+                        ttsAvailable = tts.available && msg.role == Role.ASSISTANT,
+                        speaking = speakingContent == msg.content,
+                        onToggleSpeak = {
+                            if (speakingContent != null) {
+                                tts.stop(); speakingContent = null
+                            } else {
+                                speakingContent = msg.content
+                                tts.speak(msg.content, onDone = { speakingContent = null })
+                            }
+                        },
+                    )
+                }
                 if (streamingText.isNotEmpty()) {
-                    item { MessageBubble(ChatController.UiMessage(Role.ASSISTANT, streamingText + " ▋")) }
+                    item {
+                        MessageRow(
+                            ChatController.UiMessage(Role.ASSISTANT, streamingText + " ▋"),
+                            ttsAvailable = false, speaking = false, onToggleSpeak = {},
+                        )
+                    }
                 }
             }
             error?.let {
@@ -120,19 +143,28 @@ private fun ChatScreen(chat: ChatController, onOpenSettings: () -> Unit) {
 }
 
 @Composable
-private fun MessageBubble(message: ChatController.UiMessage) {
+private fun MessageRow(
+    message: ChatController.UiMessage,
+    ttsAvailable: Boolean,
+    speaking: Boolean,
+    onToggleSpeak: () -> Unit,
+) {
     val isUser = message.role == Role.USER
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Surface(
             shape = MaterialTheme.shapes.large,
             color = if (isUser) MaterialTheme.colorScheme.primaryContainer
             else MaterialTheme.colorScheme.surfaceVariant,
-            modifier = Modifier.widthIn(max = 320.dp),
+            modifier = Modifier.widthIn(max = 300.dp),
         ) {
             Text(message.content, Modifier.padding(12.dp))
+        }
+        if (ttsAvailable) {
+            TextButton(onClick = onToggleSpeak) { Text(if (speaking) "⏹" else "🔊") }
         }
     }
 }
