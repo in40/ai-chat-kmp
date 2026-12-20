@@ -1,0 +1,17 @@
+# Gradle / Kotlin
+.gradle/
+build/
+*/build/
+.kotlin/
+local.properties
+
+# IDE
+.idea/
+*.iml
+.DS_Store
+
+# iOS / Xcode
+xcuserdata/
+*.xcuserstate
+iosApp/build/
+shared/build/xcode-frameworks/
