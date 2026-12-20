@@ -1,11 +1,83 @@
 package com.in40.aichat.kmp.shared.epa
 
-/** MAM SDK ещё не подключён (ждём регистрацию приложения у WorksPad). */
-private class StubMamBridge : MamBridge {
-    override val available: Boolean = false
-    override suspend fun proxy(): Pair<String, Int>? = null
-    override suspend fun epaCredentials(): Pair<String, String>? = null
-    override suspend fun slx(): String? = null
+import android.util.Log
+import com.in40.aichat.kmp.shared.settings.AndroidContext
+import com.in40.aichat.kmp.shared.settings.SettingsDefaults
+import com.workspad.mamsdk.client.AuthListener
+import com.workspad.mamsdk.client.WorksPadMamClient
+import com.workspad.mamsdk.data.security.Credentials
+import com.workspad.mamsdk.errors.ProxyError
+import com.workspad.mamsdk.managers.ProxyListener
+
+/**
+ * Мост к WorksPad MAM SDK: авторизация учёткой ИФТ, локальный прокси-туннель,
+ * учётные данные для EPA. Работает только когда приложение зарегистрировано
+ * в WorksPad (боевой applicationId) и стоит в управляемом профиле.
+ */
+private class AndroidMamBridge : MamBridge {
+    private val client: WorksPadMamClient? = runCatching {
+        WorksPadMamClient.getInstance(AndroidContext.appContext)
+    }.onFailure { Log.w(TAG, "MAM SDK недоступен", it) }.getOrNull()
+
+    @Volatile private var authed = false
+    @Volatile private var proxyHost = ""
+    @Volatile private var proxyPort = 0
+
+    override val available: Boolean get() = client != null && authed
+
+    private val authListener = object : AuthListener {
+        override fun onSuccess() {
+            Log.i(TAG, "auth: SUCCESS")
+            authed = true
+            runCatching { client?.getProxyManager()?.startProxy(proxyListener) }
+                .onFailure { Log.w(TAG, "startProxy threw", it) }
+        }
+
+        override fun onFailure(e: Exception) {
+            Log.w(TAG, "auth: FAILURE ${e.javaClass.simpleName}: ${e.message}")
+            authed = false
+        }
+    }
+
+    private val proxyListener = object : ProxyListener {
+        override fun onSuccessProxyLaunch(hostname: String, port: Int) {
+            Log.i(TAG, "proxy: $hostname:$port")
+            proxyHost = hostname
+            proxyPort = port
+        }
+
+        override fun onProxyError(proxyError: ProxyError) {
+            Log.w(TAG, "proxy error: ${proxyError.javaClass.simpleName}")
+        }
+
+        override fun onSuccessProxyStop() {
+            Log.i(TAG, "proxy: stopped")
+            proxyHost = ""
+            proxyPort = 0
+        }
+    }
+
+    init {
+        client?.authenticate(
+            authListener,
+            Credentials(
+                login = SettingsDefaults.MAM_LOGIN,
+                password = SettingsDefaults.MAM_PASSWORD,
+                serverUrl = SettingsDefaults.MAM_SERVER,
+                clientId = SettingsDefaults.MAM_CLIENT_ID,
+            ),
+        ) ?: Log.i(TAG, "MAM client null — EPA будет недоступен")
+    }
+
+    override suspend fun proxy(): Pair<String, Int>? =
+        if (proxyHost.isNotEmpty() && proxyPort > 0) proxyHost to proxyPort else null
+
+    override suspend fun epaCredentials(): Pair<String, String>? =
+        if (authed) SettingsDefaults.MAM_LOGIN to SettingsDefaults.MAM_PASSWORD else null
+
+    override suspend fun slx(): String? = SettingsDefaults.EPA_SLX
+
+    private companion object { const val TAG = "KmpMamBridge" }
 }
 
-actual fun createMamBridge(): MamBridge = StubMamBridge()
+actual fun createMamBridge(): MamBridge = AndroidMamBridge()

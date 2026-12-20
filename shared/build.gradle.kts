@@ -38,6 +38,7 @@ kotlin {
         androidMain.dependencies {
             implementation(libs.androidx.security.crypto)
             implementation(libs.sqldelight.android.driver)
+            implementation(files("libs/workspad-mam-sdk.aar"))
         }
         iosMain.dependencies {
             implementation(libs.sqldelight.native.driver)

@@ -8,7 +8,8 @@ android {
     namespace = "com.in40.aichat.kmp"
     compileSdk = libs.versions.compileSdk.get().toInt()
     defaultConfig {
-        applicationId = "com.in40.aichat.kmp"
+        // -PcontainerId=true → боевой id (доступ к MAM/WorksPad), иначе демо-id.
+        applicationId = if (project.findProperty("containerId") == "true") "com.in40.aichat" else "com.in40.aichat.kmp"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
         versionCode = 1

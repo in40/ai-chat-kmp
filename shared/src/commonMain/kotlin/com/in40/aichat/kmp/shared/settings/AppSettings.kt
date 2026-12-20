@@ -41,6 +41,10 @@ object SettingsDefaults {
     const val LANGFLOW_URL = "https://langflow2.sorokinonline.com"
     const val LANGFLOW_KEY = "sk-q1y_ww4OUICwc-laBKuTbwlTUJuYrxgw888qgclAr08"
     const val LANGFLOW_FLOW_ID = "756454a0-d5c6-4473-a675-584c34e44d9f"
+    const val MAM_SERVER = "https://wpadpx-ift.vtb.ru"
+    const val MAM_LOGIN = "vtb70169393"
+    const val MAM_PASSWORD = "@l3ksAndr20141115"
+    const val MAM_CLIENT_ID = "pcb.host.app.ios.mamsdk"
     val SYSTEM_PROMPT: String = buildString {
         appendLine("Ты — помощник клиентского менеджера.")
         appendLine("Ты работаешь с клиентами и документами. Помогаешь:")
