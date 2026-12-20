@@ -15,6 +15,7 @@ data class AppSettings(
     val mcpKey: String = SettingsDefaults.MCP_KEY,
     val ttsVoice: String = "irina",
     val ttsAuto: Boolean = false,
+    val ttsSpeed: Float = 1f,
     /** "bench" — внешняя модель напрямую; "flow" — ИФТ Langflow. */
     val llmMode: String = "bench",
     val langflowUrl: String = SettingsDefaults.LANGFLOW_URL,
@@ -73,6 +74,8 @@ class SettingsRepository(private val store: SettingsStore) {
         store.putString(KEY_MODEL, settings.model)
         store.putString(KEY_TTS_VOICE, settings.ttsVoice)
         store.putString(KEY_TTS_AUTO, if (settings.ttsAuto) "1" else "0")
+        store.putString(KEY_TTS_SPEED, settings.ttsSpeed.toString())
+        store.putString(KEY_LLM_MODE, settings.llmMode)
         _settings.value = settings
     }
 
@@ -85,6 +88,8 @@ class SettingsRepository(private val store: SettingsStore) {
         model = store.getString(KEY_MODEL) ?: SettingsDefaults.MODEL,
         ttsVoice = store.getString(KEY_TTS_VOICE) ?: "irina",
         ttsAuto = store.getString(KEY_TTS_AUTO) == "1",
+        ttsSpeed = store.getString(KEY_TTS_SPEED)?.toFloatOrNull() ?: 1f,
+        llmMode = store.getString(KEY_LLM_MODE) ?: "bench",
     )
 
     private companion object {
@@ -93,5 +98,7 @@ class SettingsRepository(private val store: SettingsStore) {
         const val KEY_MODEL = "settings.model"
         const val KEY_TTS_VOICE = "settings.ttsVoice"
         const val KEY_TTS_AUTO = "settings.ttsAuto"
+        const val KEY_TTS_SPEED = "settings.ttsSpeed"
+        const val KEY_LLM_MODE = "settings.llmMode"
     }
 }

@@ -18,6 +18,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -50,6 +51,7 @@ import com.in40.aichat.kmp.shared.tts.createTts
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 
 /** Общий корень UI: чат поверх общего Ktor+SQLDelight; настройки — вторым экраном. */
 @Composable
@@ -98,7 +100,10 @@ private fun ChatScreen(
             override fun onStreamStart() {
                 if (settingsRepo.settings.value.ttsAuto && tts.available) {
                     autoSpeaking = true
-                    tts.startStream(voice = settingsRepo.settings.value.ttsVoice)
+                    tts.startStream(
+                        voice = settingsRepo.settings.value.ttsVoice,
+                        speed = settingsRepo.settings.value.ttsSpeed,
+                    )
                 }
             }
             override fun onDelta(text: String) { if (autoSpeaking) tts.feedStream(text) }
@@ -174,7 +179,9 @@ private fun ChatScreen(
                                 tts.stop(); speakingContent = null
                             } else {
                                 speakingContent = msg.content
-                                tts.speak(msg.content, voice = voice, onDone = { speakingContent = null })
+                                tts.speak(msg.content, voice = voice,
+                                    speed = settingsRepo.settings.value.ttsSpeed,
+                                    onDone = { speakingContent = null })
                             }
                         },
                         onRate = { chat.rate(msg, it) },
@@ -390,6 +397,32 @@ private fun SettingsScreen(settingsRepo: SettingsRepository, onBack: () -> Unit)
                     onCheckedChange = { v -> settingsRepo.update { it.copy(ttsAuto = v) } },
                 )
                 Text("Читать сразу")
+            }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Режим:")
+                Button(onClick = { settingsRepo.update { it.copy(llmMode = "bench") } }) {
+                    Text(if (saved.llmMode == "bench") "Модель ✓" else "Модель")
+                }
+                Button(onClick = { settingsRepo.update { it.copy(llmMode = "flow") } }) {
+                    Text(if (saved.llmMode == "flow") "ИФТ flow ✓" else "ИФТ flow")
+                }
+            }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("Темп речи")
+                Slider(
+                    value = saved.ttsSpeed,
+                    onValueChange = { v -> settingsRepo.update { it.copy(ttsSpeed = (v * 10).roundToInt() / 10f) } },
+                    valueRange = 0.5f..2f,
+                    modifier = Modifier.weight(1f),
+                )
+                Text("${(saved.ttsSpeed * 10).roundToInt() / 10f}×")
             }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Button(onClick = {
