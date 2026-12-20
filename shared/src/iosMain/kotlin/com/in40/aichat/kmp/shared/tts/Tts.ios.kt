@@ -8,6 +8,9 @@ private class IosTtsStub : Tts {
     override val available: Boolean = false
     override val isBusy: Boolean = false
     override fun speak(text: String, voice: String, speed: Float, onDone: () -> Unit) = onDone()
+    override fun startStream(voice: String, speed: Float) {}
+    override fun feedStream(delta: String) {}
+    override fun finishStream() {}
     override fun stop() {}
 }
 

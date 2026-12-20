@@ -21,6 +21,15 @@ class ChatRepository(private val db: ChatDatabase) {
 
     fun rate(id: Long, rating: Long?) = db.messageQueries.setRating(rating, id)
 
+    /** (👍, 👎) — количество оценок в истории. */
+    fun ratingStats(): Pair<Int, Int> {
+        var up = 0; var down = 0
+        db.messageQueries.ratingStats().executeAsList().forEach { row ->
+            when (row.rating) { 1L -> up = row.n.toInt(); -1L -> down = row.n.toInt(); else -> Unit }
+        }
+        return up to down
+    }
+
     fun search(query: String): List<Stored> =
         db.messageQueries.search(query).executeAsList().map {
             Stored(it.id, roleOf(it.role), it.content, it.rating)

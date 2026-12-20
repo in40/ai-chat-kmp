@@ -13,6 +13,7 @@ import com.in40.aichat.kmp.shared.net.OpenAiClient
 import com.in40.aichat.kmp.shared.net.Role
 import com.in40.aichat.kmp.shared.net.ToolCall
 import com.in40.aichat.kmp.shared.settings.SettingsRepository
+import com.in40.aichat.kmp.shared.settings.SettingsDefaults
 import com.in40.aichat.kmp.shared.tools.McpToolClient
 import com.in40.aichat.kmp.shared.tools.ToolDispatcher
 import com.in40.aichat.kmp.shared.tools.ToolRegistry
@@ -58,6 +59,20 @@ class ChatController(
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error.asStateFlow()
 
+    /** Крюки для потоковой озвучки: старт/дельты/конец генерации ответа. */
+    interface TtsHooks {
+        fun onStreamStart()
+        fun onDelta(text: String)
+        fun onStreamEnd()
+    }
+
+    var ttsHooks: TtsHooks? = null
+
+    /** slxId для подстановки в шаблоны: из MDM (когда MAM поднят), иначе демо-дефолт. */
+    fun slx(): String = SettingsDefaults.EPA_SLX
+
+    fun ratingStats(): Pair<Int, Int> = chatRepo.ratingStats()
+
     fun send(text: String, scope: CoroutineScope) {
         val trimmed = text.trim()
         if (trimmed.isEmpty() || _streaming.value) return
@@ -67,6 +82,7 @@ class ChatController(
         scope.launch {
             _streaming.value = true
             _streamingText.value = ""
+            ttsHooks?.onStreamStart()
             val s = settingsRepo.settings.value
             var msgs = buildList {
                 add(ChatMessage(Role.SYSTEM, s.systemPrompt))
@@ -76,7 +92,7 @@ class ChatController(
                 // ИФТ: один запрос в Langflow flow, без tool-цикла и стрима.
                 runCatching {
                     LangflowClient().run(s.langflowUrl, s.langflowKey, s.langflowFlowId, trimmed, session)
-                }.onSuccess { _streamingText.value = it }
+                }.onSuccess { _streamingText.value = it; ttsHooks?.onDelta(it) }
                     .onFailure { _error.value = it.message }
             } else {
                 val mcp = McpToolClient(s.mcpUrl, s.mcpKey)
@@ -96,7 +112,10 @@ class ChatController(
                         )
                     ).collect { event ->
                         when (event) {
-                            is ChatEvent.Content -> _streamingText.update { it + event.text }
+                            is ChatEvent.Content -> {
+                                _streamingText.update { it + event.text }
+                                ttsHooks?.onDelta(event.text)
+                            }
                             is ChatEvent.Reasoning -> Unit
                             is ChatEvent.ToolCallReady -> calls.add(event.call)
                             ChatEvent.Done -> Unit
@@ -114,6 +133,7 @@ class ChatController(
                 }
             }
             val answer = _streamingText.value
+            ttsHooks?.onStreamEnd()
             if (answer.isNotEmpty()) {
                 val assistantId = chatRepo.insertAndId(Role.ASSISTANT, answer)
                 _messages.update { it + UiMessage(assistantId, Role.ASSISTANT, answer) }

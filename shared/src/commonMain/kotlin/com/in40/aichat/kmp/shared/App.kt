@@ -90,11 +90,19 @@ private fun ChatScreen(
     val listState = rememberLazyListState()
 
     val voice = settingsRepo.settings.value.ttsVoice
-    LaunchedEffect(messages.size) {
-        val last = messages.lastOrNull()
-        if (settingsRepo.settings.value.ttsAuto && last?.role == Role.ASSISTANT && speakingContent == null) {
-            speakingContent = last.content
-            tts.speak(last.content, voice = voice) { speakingContent = null }
+    var autoSpeaking by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        chat.ttsHooks = object : ChatController.TtsHooks {
+            override fun onStreamStart() {
+                if (settingsRepo.settings.value.ttsAuto && tts.available) {
+                    autoSpeaking = true
+                    tts.startStream(voice = settingsRepo.settings.value.ttsVoice)
+                }
+            }
+            override fun onDelta(text: String) { if (autoSpeaking) tts.feedStream(text) }
+            override fun onStreamEnd() {
+                if (autoSpeaking) { tts.finishStream(); autoSpeaking = false }
+            }
         }
     }
 
@@ -111,6 +119,10 @@ private fun ChatScreen(
             ) {
                 Text("AI Chat · KMP", style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.weight(1f))
+                val stats = remember(messages.size) { chat.ratingStats() }
+                if (stats.first + stats.second > 0) {
+                    Text("👍${stats.first} 👎${stats.second}", style = MaterialTheme.typography.labelMedium)
+                }
                 TextButton(onClick = { searchOpen = !searchOpen }) { Text("🔍") }
                 TextButton(onClick = { templatesOpen = true }) { Text("📋") }
                 TextButton(onClick = { shareText(chat.transcript()) }) { Text("⤴") }
@@ -249,7 +261,7 @@ private fun ChatScreen(
                                     TextButton(
                                         modifier = Modifier.weight(1f),
                                         onClick = {
-                                            input = (input + " " + body).trim()
+                                            input = (input + " " + body.replace("{slx}", chat.slx())).trim()
                                             templatesOpen = false
                                         },
                                     ) { Text(title, maxLines = 1) }
