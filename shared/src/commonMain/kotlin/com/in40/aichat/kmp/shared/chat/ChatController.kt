@@ -73,13 +73,15 @@ class ChatController(
 
     fun ratingStats(): Pair<Int, Int> = chatRepo.ratingStats()
 
+    private var job: kotlinx.coroutines.Job? = null
+
     fun send(text: String, scope: CoroutineScope) {
         val trimmed = text.trim()
         if (trimmed.isEmpty() || _streaming.value) return
         _error.value = null
         val userId = chatRepo.insertAndId(Role.USER, trimmed)
         _messages.update { it + UiMessage(userId, Role.USER, trimmed) }
-        scope.launch {
+        job = scope.launch {
             _streaming.value = true
             _streamingText.value = ""
             ttsHooks?.onStreamStart()
@@ -149,6 +151,21 @@ class ChatController(
         val newValue = if (message.rating == value) null else value
         chatRepo.rate(id, newValue)
         _messages.update { list -> list.map { if (it.id == id) it.copy(rating = newValue) else it } }
+    }
+
+    /** ⏹: прервать генерацию; уже набранный текст ответа сохраняется. */
+    fun stopStreaming() {
+        job?.cancel()
+        job = null
+        if (!_streaming.value) return
+        val partial = _streamingText.value
+        if (partial.isNotEmpty()) {
+            val id = chatRepo.insertAndId(Role.ASSISTANT, partial)
+            _messages.update { it + UiMessage(id, Role.ASSISTANT, partial) }
+        }
+        _streamingText.value = ""
+        _streaming.value = false
+        ttsHooks?.onStreamEnd()
     }
 
     fun search(query: String): List<UiMessage> =

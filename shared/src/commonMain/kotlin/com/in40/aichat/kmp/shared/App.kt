@@ -33,6 +33,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.in40.aichat.kmp.shared.chat.ChatController
@@ -113,9 +115,17 @@ private fun ChatScreen(
         }
     }
 
-    LaunchedEffect(messages.size, streamingText) {
-        val total = messages.size + if (streamingText.isNotEmpty()) 1 else 0
-        if (total > 0) listState.animateScrollToItem(total - 1)
+    val pin = settingsRepo.settings.value.pinQuestion
+    LaunchedEffect(messages.size) {
+        if (messages.isEmpty()) return@LaunchedEffect
+        val target = if (pin) messages.size - 1
+        else messages.size - 1 + if (streamingText.isNotEmpty()) 1 else 0
+        listState.animateScrollToItem(target.coerceAtLeast(0))
+    }
+    LaunchedEffect(streamingText) {
+        if (!pin && streaming && streamingText.isNotEmpty()) {
+            listState.animateScrollToItem(messages.size)
+        }
     }
 
     Scaffold { padding ->
@@ -219,6 +229,16 @@ private fun ChatScreen(
                     },
                     enabled = !streaming && !transcribing,
                     maxLines = 4,
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                        imeAction = androidx.compose.ui.text.input.ImeAction.Send,
+                    ),
+                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(
+                        onSend = {
+                            if (!streaming && input.isNotBlank()) {
+                                chat.send(input, scope); input = ""
+                            }
+                        },
+                    ),
                 )
                 if (recorder.available) {
                     Button(
@@ -250,12 +270,15 @@ private fun ChatScreen(
                     ) { Text(if (recording) "⏹" else "🎙") }
                 }
                 Button(
-                    enabled = !streaming && input.isNotBlank(),
+                    enabled = !streaming && !recording && input.isNotBlank(),
                     onClick = {
                         chat.send(input, scope)
                         input = ""
                     },
                 ) { Text("➤") }
+                if (streaming) {
+                    Button(onClick = { chat.stopStreaming() }) { Text("⏹") }
+                }
             }
             if (templatesOpen) {
                 val tpls = remember(tplTick) { chat.templates() }
@@ -305,6 +328,7 @@ private fun MessageRow(
     onRate: (Long) -> Unit,
 ) {
     val isUser = message.role == Role.USER
+    val clipboard = LocalClipboardManager.current
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start,
@@ -320,6 +344,11 @@ private fun MessageRow(
                 if (isUser) Text(message.content, Modifier.padding(12.dp))
                 else Text(MarkdownLite.render(message.content), Modifier.padding(12.dp))
             }
+            if (isUser) {
+                TextButton(onClick = { clipboard.setText(AnnotatedString(message.content)) }) {
+                    Text("⧉", style = MaterialTheme.typography.labelSmall)
+                }
+            }
             if (!isUser && message.id != null) {
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     TextButton(onClick = { onRate(1) }) {
@@ -327,6 +356,9 @@ private fun MessageRow(
                     }
                     TextButton(onClick = { onRate(-1) }) {
                         Text(if (message.rating == -1L) "👎✅" else "👎")
+                    }
+                    TextButton(onClick = { clipboard.setText(AnnotatedString(message.content)) }) {
+                        Text("⧉", style = MaterialTheme.typography.labelSmall)
                     }
                 }
             }
@@ -397,6 +429,16 @@ private fun SettingsScreen(settingsRepo: SettingsRepository, onBack: () -> Unit)
                     onCheckedChange = { v -> settingsRepo.update { it.copy(ttsAuto = v) } },
                 )
                 Text("Читать сразу")
+            }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Switch(
+                    checked = saved.pinQuestion,
+                    onCheckedChange = { v -> settingsRepo.update { it.copy(pinQuestion = v) } },
+                )
+                Text("Вопрос к верху")
             }
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),

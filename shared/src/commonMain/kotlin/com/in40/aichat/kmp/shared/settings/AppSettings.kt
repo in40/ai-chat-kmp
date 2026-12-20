@@ -16,6 +16,7 @@ data class AppSettings(
     val ttsVoice: String = "irina",
     val ttsAuto: Boolean = false,
     val ttsSpeed: Float = 1f,
+    val pinQuestion: Boolean = false,
     /** "bench" — внешняя модель напрямую; "flow" — ИФТ Langflow. */
     val llmMode: String = "bench",
     val langflowUrl: String = SettingsDefaults.LANGFLOW_URL,
@@ -76,6 +77,7 @@ class SettingsRepository(private val store: SettingsStore) {
         store.putString(KEY_TTS_AUTO, if (settings.ttsAuto) "1" else "0")
         store.putString(KEY_TTS_SPEED, settings.ttsSpeed.toString())
         store.putString(KEY_LLM_MODE, settings.llmMode)
+        store.putString(KEY_PIN_QUESTION, if (settings.pinQuestion) "1" else "0")
         _settings.value = settings
     }
 
@@ -90,6 +92,7 @@ class SettingsRepository(private val store: SettingsStore) {
         ttsAuto = store.getString(KEY_TTS_AUTO) == "1",
         ttsSpeed = store.getString(KEY_TTS_SPEED)?.toFloatOrNull() ?: 1f,
         llmMode = store.getString(KEY_LLM_MODE) ?: "bench",
+        pinQuestion = store.getString(KEY_PIN_QUESTION) == "1",
     )
 
     private companion object {
@@ -100,5 +103,6 @@ class SettingsRepository(private val store: SettingsStore) {
         const val KEY_TTS_AUTO = "settings.ttsAuto"
         const val KEY_TTS_SPEED = "settings.ttsSpeed"
         const val KEY_LLM_MODE = "settings.llmMode"
+        const val KEY_PIN_QUESTION = "settings.pinQuestion"
     }
 }
