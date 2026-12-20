@@ -2,7 +2,8 @@ CREATE TABLE message(
     id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
     role TEXT NOT NULL,
     content TEXT NOT NULL,
-    createdAt INTEGER NOT NULL
+    createdAt INTEGER NOT NULL,
+    rating INTEGER
 );
 
 all:
@@ -10,6 +11,12 @@ SELECT * FROM message ORDER BY createdAt ASC, id ASC;
 
 insert:
 INSERT INTO message(role, content, createdAt) VALUES (:role, :content, :createdAt);
+
+lastId:
+SELECT last_insert_rowid();
+
+setRating:
+UPDATE message SET rating = :rating WHERE id = :id;
 
 clear:
 DELETE FROM message;

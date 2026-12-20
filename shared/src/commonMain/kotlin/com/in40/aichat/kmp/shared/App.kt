@@ -37,6 +37,7 @@ import com.in40.aichat.kmp.shared.net.Role
 import com.in40.aichat.kmp.shared.settings.AppSettings
 import com.in40.aichat.kmp.shared.settings.SettingsRepository
 import com.in40.aichat.kmp.shared.settings.platformSettingsStore
+import com.in40.aichat.kmp.shared.ui.MarkdownLite
 import com.in40.aichat.kmp.shared.stt.SttClient
 import com.in40.aichat.kmp.shared.stt.createRecorder
 import com.in40.aichat.kmp.shared.tts.Tts
@@ -115,13 +116,15 @@ private fun ChatScreen(
                                 tts.speak(msg.content, onDone = { speakingContent = null })
                             }
                         },
+                        onRate = { chat.rate(msg, it) },
                     )
                 }
                 if (streamingText.isNotEmpty()) {
                     item {
                         MessageRow(
-                            ChatController.UiMessage(Role.ASSISTANT, streamingText + " ▋"),
-                            ttsAvailable = false, speaking = false, onToggleSpeak = {},
+                            ChatController.UiMessage(null, Role.ASSISTANT, streamingText + " ▋"),
+                            ttsAvailable = false, speaking = false,
+                            onToggleSpeak = {}, onRate = {},
                         )
                     }
                 }
@@ -196,20 +199,34 @@ private fun MessageRow(
     ttsAvailable: Boolean,
     speaking: Boolean,
     onToggleSpeak: () -> Unit,
+    onRate: (Long) -> Unit,
 ) {
     val isUser = message.role == Role.USER
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start,
-        verticalAlignment = Alignment.CenterVertically,
+        verticalAlignment = Alignment.Top,
     ) {
-        Surface(
-            shape = MaterialTheme.shapes.large,
-            color = if (isUser) MaterialTheme.colorScheme.primaryContainer
-            else MaterialTheme.colorScheme.surfaceVariant,
-            modifier = Modifier.widthIn(max = 300.dp),
-        ) {
-            Text(message.content, Modifier.padding(12.dp))
+        Column(horizontalAlignment = Alignment.Start) {
+            Surface(
+                shape = MaterialTheme.shapes.large,
+                color = if (isUser) MaterialTheme.colorScheme.primaryContainer
+                else MaterialTheme.colorScheme.surfaceVariant,
+                modifier = Modifier.widthIn(max = 300.dp),
+            ) {
+                if (isUser) Text(message.content, Modifier.padding(12.dp))
+                else Text(MarkdownLite.render(message.content), Modifier.padding(12.dp))
+            }
+            if (!isUser && message.id != null) {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = { onRate(1) }) {
+                        Text(if (message.rating == 1L) "👍✅" else "👍")
+                    }
+                    TextButton(onClick = { onRate(-1) }) {
+                        Text(if (message.rating == -1L) "👎✅" else "👎")
+                    }
+                }
+            }
         }
         if (ttsAvailable) {
             TextButton(onClick = onToggleSpeak) { Text(if (speaking) "⏹" else "🔊") }
