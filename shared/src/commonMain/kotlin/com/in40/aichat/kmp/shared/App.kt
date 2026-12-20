@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -33,6 +34,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
@@ -43,6 +45,9 @@ import com.in40.aichat.kmp.shared.net.Role
 import com.in40.aichat.kmp.shared.settings.AppSettings
 import com.in40.aichat.kmp.shared.settings.SettingsRepository
 import com.in40.aichat.kmp.shared.settings.platformSettingsStore
+import com.in40.aichat.kmp.shared.ui.AiChatTheme
+import com.in40.aichat.kmp.shared.ui.BlueFlow
+import com.in40.aichat.kmp.shared.ui.GreenModel
 import com.in40.aichat.kmp.shared.ui.MarkdownLite
 import com.in40.aichat.kmp.shared.ui.OrbRipples
 import com.in40.aichat.kmp.shared.ui.shareText
@@ -58,7 +63,7 @@ import kotlin.math.roundToInt
 /** Общий корень UI: чат поверх общего Ktor+SQLDelight; настройки — вторым экраном. */
 @Composable
 fun App() {
-    MaterialTheme {
+    AiChatTheme {
         val settingsRepo = remember { SettingsRepository(platformSettingsStore()) }
         var showSettings by remember { mutableStateOf(false) }
         if (showSettings) {
@@ -212,88 +217,101 @@ private fun ChatScreen(
                 Text("⚠ $it", color = MaterialTheme.colorScheme.error,
                     modifier = Modifier.padding(horizontal = 16.dp))
             }
+            // «Пилюля» (chip_top): чип цели над полем; долгий тап по отправке тоже переключает.
+            val targetColor = if (msgTarget == "model") GreenModel else BlueFlow
             Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.Start,
             ) {
-                Text("Адресат:", style = MaterialTheme.typography.labelSmall)
-                TextButton(onClick = { msgTarget = "model" }) {
-                    Text(if (msgTarget == "model") "● Модель" else "Модель")
-                }
-                TextButton(onClick = { msgTarget = "flow" }) {
-                    Text(if (msgTarget == "flow") "● ИФТ" else "ИФТ")
+                Surface(
+                    shape = CircleShape,
+                    color = targetColor,
+                    onClick = { msgTarget = if (msgTarget == "model") "flow" else "model" },
+                ) {
+                    Text(
+                        if (msgTarget == "model") "● Модель" else "● ИФТ-флоу",
+                        color = Color.White,
+                        style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    )
                 }
             }
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                OutlinedTextField(
-                    value = input,
-                    onValueChange = { input = it },
-                    modifier = Modifier.weight(1f),
-                    placeholder = {
-                        Text(when {
-                            recording -> "Слушаю… (тап — стоп)"
-                            transcribing -> "Распознаю…"
-                            else -> "Сообщение…"
-                        })
-                    },
-                    enabled = !streaming && !transcribing,
-                    maxLines = 4,
-                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-                        imeAction = androidx.compose.ui.text.input.ImeAction.Send,
-                    ),
-                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(
-                        onSend = {
-                            if (!streaming && input.isNotBlank()) {
-                                chat.send(input, scope, msgTarget); input = ""
-                            }
-                        },
-                    ),
-                )
-                if (recorder.available) {
-                    Button(
-                        enabled = !streaming && !transcribing,
-                        onClick = {
-                            if (recording) {
-                                recorder.cancel()
-                            } else {
-                                recording = true
-                                scope.launch {
-                                    val wav = withContext(Dispatchers.Default) { recorder.record(15) }
-                                    recording = false
-                                    if (wav.isNotEmpty()) {
-                                        transcribing = true
-                                        try {
-                                            val s = settingsRepo.settings.value
-                                            val text = withContext(Dispatchers.IO) {
-                                                sttClient.transcribe(s.sttUrl, s.sttKey, wav)
+            OutlinedTextField(
+                value = input,
+                onValueChange = { input = it },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                shape = MaterialTheme.shapes.extraLarge,
+                placeholder = {
+                    Text(when {
+                        recording -> "Слушаю… (тап — стоп)"
+                        transcribing -> "Распознаю…"
+                        else -> "Сообщение…"
+                    })
+                },
+                enabled = !streaming && !transcribing,
+                maxLines = 4,
+                leadingIcon = if (recorder.available) {
+                    {
+                        Surface(
+                            shape = CircleShape,
+                            color = if (recording) MaterialTheme.colorScheme.errorContainer
+                            else MaterialTheme.colorScheme.surfaceVariant,
+                            onClick = {
+                                if (recording) {
+                                    recorder.cancel()
+                                } else {
+                                    recording = true
+                                    scope.launch {
+                                        val wav = withContext(Dispatchers.Default) { recorder.record(15) }
+                                        recording = false
+                                        if (wav.isNotEmpty()) {
+                                            transcribing = true
+                                            try {
+                                                val s = settingsRepo.settings.value
+                                                val text = withContext(Dispatchers.IO) {
+                                                    sttClient.transcribe(s.sttUrl, s.sttKey, wav)
+                                                }
+                                                if (text.isNotBlank()) input = (input + " " + text).trim()
+                                            } catch (e: Exception) {
+                                                transcribing = false
                                             }
-                                            if (text.isNotBlank()) input = (input + " " + text).trim()
-                                        } catch (e: Exception) {
-                                            input = input // ошибка видна в логах; можно показать статус
+                                            transcribing = false
                                         }
-                                        transcribing = false
                                     }
                                 }
-                            }
-                        },
-                    ) { Text(if (recording) "⏹" else "🎙") }
-                }
-                Button(
-                    enabled = !streaming && !recording && input.isNotBlank(),
-                    onClick = {
-                        chat.send(input, scope, msgTarget)
-                        input = ""
+                            },
+                        ) {
+                            Text(if (recording) "⏹" else "🎙", Modifier.padding(10.dp))
+                        }
+                    }
+                } else null,
+                trailingIcon = {
+                    if (streaming) {
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.error,
+                            onClick = { chat.stopStreaming() },
+                        ) { Text("⏹", Modifier.padding(10.dp), color = Color.White) }
+                    } else {
+                        Surface(
+                            shape = CircleShape,
+                            color = targetColor,
+                            enabled = input.isNotBlank() && !recording,
+                            onClick = { chat.send(input, scope, msgTarget); input = "" },
+                        ) { Text("➤", Modifier.padding(10.dp), color = Color.White) }
+                    }
+                },
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                    imeAction = androidx.compose.ui.text.input.ImeAction.Send,
+                ),
+                keyboardActions = androidx.compose.foundation.text.KeyboardActions(
+                    onSend = {
+                        if (!streaming && input.isNotBlank()) {
+                            chat.send(input, scope, msgTarget); input = ""
+                        }
                     },
-                ) { Text("➤") }
-                if (streaming) {
-                    Button(onClick = { chat.stopStreaming() }) { Text("⏹") }
-                }
-            }
+                ),
+            )
             if (templatesOpen) {
                 val tpls = remember(tplTick) { chat.templates() }
                 LaunchedEffect(templatesOpen) {
