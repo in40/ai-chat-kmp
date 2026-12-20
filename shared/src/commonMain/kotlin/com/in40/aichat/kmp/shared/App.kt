@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -40,6 +41,7 @@ import com.in40.aichat.kmp.shared.settings.AppSettings
 import com.in40.aichat.kmp.shared.settings.SettingsRepository
 import com.in40.aichat.kmp.shared.settings.platformSettingsStore
 import com.in40.aichat.kmp.shared.ui.MarkdownLite
+import com.in40.aichat.kmp.shared.ui.OrbRipples
 import com.in40.aichat.kmp.shared.ui.shareText
 import com.in40.aichat.kmp.shared.stt.SttClient
 import com.in40.aichat.kmp.shared.stt.createRecorder
@@ -122,6 +124,9 @@ private fun ChatScreen(
                 val stats = remember(messages.size) { chat.ratingStats() }
                 if (stats.first + stats.second > 0) {
                     Text("👍${stats.first} 👎${stats.second}", style = MaterialTheme.typography.labelMedium)
+                }
+                if (streaming) {
+                    OrbRipples(Modifier.size(34.dp), strokePulse = true)
                 }
                 TextButton(onClick = { searchOpen = !searchOpen }) { Text("🔍") }
                 TextButton(onClick = { templatesOpen = true }) { Text("📋") }
