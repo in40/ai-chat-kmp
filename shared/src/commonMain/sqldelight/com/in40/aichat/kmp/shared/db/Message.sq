@@ -20,3 +20,21 @@ UPDATE message SET rating = :rating WHERE id = :id;
 
 clear:
 DELETE FROM message;
+
+search:
+SELECT * FROM message WHERE content LIKE '%' || :q || '%' ORDER BY createdAt DESC LIMIT 50;
+
+CREATE TABLE template(
+    id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+    title TEXT NOT NULL,
+    body TEXT NOT NULL
+);
+
+templates:
+SELECT * FROM template ORDER BY id DESC;
+
+addTemplate:
+INSERT INTO template(title, body) VALUES (:title, :body);
+
+delTemplate:
+DELETE FROM template WHERE id = :id;

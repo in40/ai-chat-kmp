@@ -21,6 +21,18 @@ class ChatRepository(private val db: ChatDatabase) {
 
     fun rate(id: Long, rating: Long?) = db.messageQueries.setRating(rating, id)
 
+    fun search(query: String): List<Stored> =
+        db.messageQueries.search(query).executeAsList().map {
+            Stored(it.id, roleOf(it.role), it.content, it.rating)
+        }
+
+    fun templates(): List<Pair<Long, Pair<String, String>>> =
+        db.messageQueries.templates().executeAsList().map { it.id to (it.title to it.body) }
+
+    fun addTemplate(title: String, body: String) = db.messageQueries.addTemplate(title, body)
+
+    fun deleteTemplate(id: Long) = db.messageQueries.delTemplate(id)
+
     fun clear() = db.messageQueries.clear()
 
     private fun roleOf(wire: String): Role =

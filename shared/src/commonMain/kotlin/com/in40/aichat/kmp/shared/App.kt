@@ -18,6 +18,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -31,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import com.in40.aichat.kmp.shared.chat.ChatController
 import com.in40.aichat.kmp.shared.net.ConnectionTester
 import com.in40.aichat.kmp.shared.net.Role
@@ -38,6 +40,7 @@ import com.in40.aichat.kmp.shared.settings.AppSettings
 import com.in40.aichat.kmp.shared.settings.SettingsRepository
 import com.in40.aichat.kmp.shared.settings.platformSettingsStore
 import com.in40.aichat.kmp.shared.ui.MarkdownLite
+import com.in40.aichat.kmp.shared.ui.shareText
 import com.in40.aichat.kmp.shared.stt.SttClient
 import com.in40.aichat.kmp.shared.stt.createRecorder
 import com.in40.aichat.kmp.shared.tts.Tts
@@ -77,10 +80,23 @@ private fun ChatScreen(
     var speakingContent by remember { mutableStateOf<String?>(null) }
     var recording by remember { mutableStateOf(false) }
     var transcribing by remember { mutableStateOf(false) }
+    var searchOpen by remember { mutableStateOf(false) }
+    var searchQ by remember { mutableStateOf("") }
+    var templatesOpen by remember { mutableStateOf(false) }
+    var tplTick by remember { mutableStateOf(0) }
     val recorder = remember { createRecorder() }
     val sttClient = remember { SttClient() }
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
+
+    val voice = settingsRepo.settings.value.ttsVoice
+    LaunchedEffect(messages.size) {
+        val last = messages.lastOrNull()
+        if (settingsRepo.settings.value.ttsAuto && last?.role == Role.ASSISTANT && speakingContent == null) {
+            speakingContent = last.content
+            tts.speak(last.content, voice = voice) { speakingContent = null }
+        }
+    }
 
     LaunchedEffect(messages.size, streamingText) {
         val total = messages.size + if (streamingText.isNotEmpty()) 1 else 0
@@ -95,8 +111,36 @@ private fun ChatScreen(
             ) {
                 Text("AI Chat · KMP", style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.weight(1f))
+                TextButton(onClick = { searchOpen = !searchOpen }) { Text("🔍") }
+                TextButton(onClick = { templatesOpen = true }) { Text("📋") }
+                TextButton(onClick = { shareText(chat.transcript()) }) { Text("⤴") }
                 TextButton(onClick = { chat.clear() }) { Text("Очистить") }
                 TextButton(onClick = onOpenSettings) { Text("Настройки") }
+            }
+            if (searchOpen) {
+                OutlinedTextField(
+                    value = searchQ, onValueChange = { searchQ = it },
+                    placeholder = { Text("Поиск по диалогу") }, singleLine = true,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                )
+                val results = chat.search(searchQ)
+                if (searchQ.isNotBlank()) {
+                    LazyColumn(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+                        items(results) { r ->
+                            Surface(
+                                shape = MaterialTheme.shapes.medium,
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                            ) {
+                                Text(
+                                    (if (r.role == Role.USER) "Я: " else "Модель: ") +
+                                        r.content.take(160),
+                                    Modifier.padding(8.dp),
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
+                        }
+                    }
+                }
             }
             LazyColumn(
                 modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp),
@@ -113,7 +157,7 @@ private fun ChatScreen(
                                 tts.stop(); speakingContent = null
                             } else {
                                 speakingContent = msg.content
-                                tts.speak(msg.content, onDone = { speakingContent = null })
+                                tts.speak(msg.content, voice = voice, onDone = { speakingContent = null })
                             }
                         },
                         onRate = { chat.rate(msg, it) },
@@ -188,6 +232,41 @@ private fun ChatScreen(
                         input = ""
                     },
                 ) { Text("➤") }
+            }
+            if (templatesOpen) {
+                val tpls = remember(tplTick) { chat.templates() }
+                var newTitle by remember { mutableStateOf("") }
+                var newBody by remember { mutableStateOf("") }
+                Dialog(onDismissRequest = { templatesOpen = false }) {
+                    Surface(shape = MaterialTheme.shapes.large) {
+                        Column(
+                            Modifier.padding(16.dp).verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text("Шаблоны", style = MaterialTheme.typography.titleMedium)
+                            tpls.forEach { (id, title, body) ->
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    TextButton(
+                                        modifier = Modifier.weight(1f),
+                                        onClick = {
+                                            input = (input + " " + body).trim()
+                                            templatesOpen = false
+                                        },
+                                    ) { Text(title, maxLines = 1) }
+                                    TextButton(onClick = { chat.deleteTemplate(id); tplTick++ }) { Text("✕") }
+                                }
+                            }
+                            OutlinedTextField(newTitle, { newTitle = it }, label = { Text("Заголовок") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                            OutlinedTextField(newBody, { newBody = it }, label = { Text("Текст шаблона") }, modifier = Modifier.fillMaxWidth())
+                            Button(onClick = {
+                                if (newBody.isNotBlank()) {
+                                    chat.addTemplate(newTitle.ifBlank { "шаблон" }, newBody)
+                                    newTitle = ""; newBody = ""; tplTick++
+                                }
+                            }) { Text("Добавить") }
+                        }
+                    }
+                }
             }
         }
     }
@@ -273,9 +352,31 @@ private fun SettingsScreen(settingsRepo: SettingsRepository, onBack: () -> Unit)
                 label = { Text("Модель") }, singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Голос:")
+                Button(onClick = { settingsRepo.update { it.copy(ttsVoice = "irina") } }) {
+                    Text(if (saved.ttsVoice == "irina") "Ирина ✓" else "Ирина")
+                }
+                Button(onClick = { settingsRepo.update { it.copy(ttsVoice = "dmitri") } }) {
+                    Text(if (saved.ttsVoice == "dmitri") "Дмитрий ✓" else "Дмитрий")
+                }
+            }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Switch(
+                    checked = saved.ttsAuto,
+                    onCheckedChange = { v -> settingsRepo.update { it.copy(ttsAuto = v) } },
+                )
+                Text("Читать сразу")
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Button(onClick = {
-                    settingsRepo.save(AppSettings(baseUrl, apiKey, model))
+                    settingsRepo.update { it.copy(baseUrl = baseUrl, apiKey = apiKey, model = model) }
                     status = "Сохранено"
                 }) { Text("Сохранить") }
                 Button(

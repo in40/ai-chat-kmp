@@ -131,6 +131,20 @@ class ChatController(
         _messages.update { list -> list.map { if (it.id == id) it.copy(rating = newValue) else it } }
     }
 
+    fun search(query: String): List<UiMessage> =
+        if (query.isBlank()) emptyList()
+        else chatRepo.search(query.trim()).map { UiMessage(it.id, it.role, it.content, it.rating) }
+
+    fun templates(): List<Triple<Long, String, String>> =
+        chatRepo.templates().map { Triple(it.first, it.second.first, it.second.second) }
+
+    fun addTemplate(title: String, body: String) = chatRepo.addTemplate(title, body)
+
+    fun deleteTemplate(id: Long) = chatRepo.deleteTemplate(id)
+
+    fun transcript(): String =
+        _messages.value.joinToString("\n\n") { (if (it.role == Role.USER) "Я: " else "Модель: ") + it.content }
+
     fun clear() {
         chatRepo.clear()
         _messages.value = emptyList()

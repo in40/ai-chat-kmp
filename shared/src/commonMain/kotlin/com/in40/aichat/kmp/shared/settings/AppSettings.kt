@@ -13,6 +13,8 @@ data class AppSettings(
     val sttKey: String = SettingsDefaults.STT_KEY,
     val mcpUrl: String = SettingsDefaults.MCP_URL,
     val mcpKey: String = SettingsDefaults.MCP_KEY,
+    val ttsVoice: String = "irina",
+    val ttsAuto: Boolean = false,
     /** "bench" — внешняя модель напрямую; "flow" — ИФТ Langflow. */
     val llmMode: String = "bench",
     val langflowUrl: String = SettingsDefaults.LANGFLOW_URL,
@@ -69,18 +71,27 @@ class SettingsRepository(private val store: SettingsStore) {
         store.putString(KEY_BASE_URL, settings.baseUrl)
         store.putString(KEY_API_KEY, settings.apiKey)
         store.putString(KEY_MODEL, settings.model)
+        store.putString(KEY_TTS_VOICE, settings.ttsVoice)
+        store.putString(KEY_TTS_AUTO, if (settings.ttsAuto) "1" else "0")
         _settings.value = settings
     }
+
+    /** Точечное обновление отдельных полей (переключатели в настройках). */
+    fun update(transform: (AppSettings) -> AppSettings) = save(transform(_settings.value))
 
     private fun load(): AppSettings = AppSettings(
         baseUrl = store.getString(KEY_BASE_URL) ?: SettingsDefaults.BASE_URL,
         apiKey = store.getString(KEY_API_KEY) ?: SettingsDefaults.API_KEY,
         model = store.getString(KEY_MODEL) ?: SettingsDefaults.MODEL,
+        ttsVoice = store.getString(KEY_TTS_VOICE) ?: "irina",
+        ttsAuto = store.getString(KEY_TTS_AUTO) == "1",
     )
 
     private companion object {
         const val KEY_BASE_URL = "settings.baseUrl"
         const val KEY_API_KEY = "settings.apiKey"
         const val KEY_MODEL = "settings.model"
+        const val KEY_TTS_VOICE = "settings.ttsVoice"
+        const val KEY_TTS_AUTO = "settings.ttsAuto"
     }
 }
