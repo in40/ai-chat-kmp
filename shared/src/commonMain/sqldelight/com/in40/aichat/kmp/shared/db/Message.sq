@@ -1,0 +1,15 @@
+CREATE TABLE message(
+    id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+    role TEXT NOT NULL,
+    content TEXT NOT NULL,
+    createdAt INTEGER NOT NULL
+);
+
+all:
+SELECT * FROM message ORDER BY createdAt ASC, id ASC;
+
+insert:
+INSERT INTO message(role, content, createdAt) VALUES (:role, :content, :createdAt);
+
+clear:
+DELETE FROM message;

@@ -3,17 +3,25 @@ package com.in40.aichat.kmp.shared
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -23,84 +31,179 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.in40.aichat.kmp.shared.chat.ChatController
 import com.in40.aichat.kmp.shared.net.ConnectionTester
+import com.in40.aichat.kmp.shared.net.Role
 import com.in40.aichat.kmp.shared.settings.AppSettings
 import com.in40.aichat.kmp.shared.settings.SettingsRepository
 import com.in40.aichat.kmp.shared.settings.platformSettingsStore
 import kotlinx.coroutines.launch
 
-/**
- * Общий корень UI: форма настроек модели + проверка соединения стримом.
- * На Android и iOS рендерится один и тот же Compose-код.
- */
+/** Общий корень UI: чат поверх общего Ktor+SQLDelight; настройки — вторым экраном. */
 @Composable
-fun App(settingsRepo: SettingsRepository = SettingsRepository(platformSettingsStore())) {
+fun App() {
     MaterialTheme {
-        val scope = rememberCoroutineScope()
-        val tester = remember { ConnectionTester() }
-        val saved by settingsRepo.settings.collectAsState()
+        val settingsRepo = remember { SettingsRepository(platformSettingsStore()) }
+        var showSettings by remember { mutableStateOf(false) }
+        if (showSettings) {
+            SettingsScreen(settingsRepo) { showSettings = false }
+        } else {
+            val chat = remember { ChatController(settingsRepo) }
+            ChatScreen(chat, onOpenSettings = { showSettings = true })
+        }
+    }
+}
 
-        var baseUrl by remember { mutableStateOf(saved.baseUrl) }
-        var apiKey by remember { mutableStateOf(saved.apiKey) }
-        var model by remember { mutableStateOf(saved.model) }
-        var status by remember { mutableStateOf("Готово к тесту") }
-        var output by remember { mutableStateOf("") }
-        var busy by remember { mutableStateOf(false) }
+@Composable
+private fun ChatScreen(chat: ChatController, onOpenSettings: () -> Unit) {
+    val messages by chat.messages.collectAsState()
+    val streamingText by chat.streamingText.collectAsState()
+    val streaming by chat.streaming.collectAsState()
+    val error by chat.error.collectAsState()
+    var input by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+    val listState = rememberLazyListState()
 
-        Scaffold { padding ->
-            Column(
-                modifier = Modifier.fillMaxSize().padding(padding).padding(16.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+    LaunchedEffect(messages.size, streamingText) {
+        val total = messages.size + if (streamingText.isNotEmpty()) 1 else 0
+        if (total > 0) listState.animateScrollToItem(total - 1)
+    }
+
+    Scaffold { padding ->
+        Column(Modifier.fillMaxSize().padding(padding)) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("AI Chat · KMP — ${Platform().name}", style = MaterialTheme.typography.titleMedium)
-                OutlinedTextField(
-                    value = baseUrl, onValueChange = { baseUrl = it },
-                    label = { Text("Сервер (baseUrl)") }, singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = apiKey, onValueChange = { apiKey = it },
-                    label = { Text("API key") }, singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = model, onValueChange = { model = it },
-                    label = { Text("Модель") }, singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Button(onClick = {
-                        settingsRepo.save(AppSettings(baseUrl, apiKey, model))
-                        status = "Сохранено"
-                    }) { Text("Сохранить") }
-                    Button(
-                        enabled = !busy,
-                        onClick = {
-                            busy = true
-                            output = ""
-                            status = "Стрим…"
-                            val req = AppSettings(baseUrl, apiKey, model)
-                            scope.launch {
-                                val result = tester.test(req) { delta -> output += delta }
-                                status = result.fold(
-                                    onSuccess = { "OK, ответ получен" },
-                                    onFailure = { "Ошибка: ${it.message}" },
-                                )
-                                busy = false
-                            }
-                        },
-                    ) { Text(if (busy) "Тест…" else "Тест соединения") }
-                }
-                if (output.isNotEmpty()) {
-                    Text("Ответ:", style = MaterialTheme.typography.labelLarge)
-                    Text(output)
-                }
-                Text(status, style = MaterialTheme.typography.bodySmall)
+                Text("AI Chat · KMP", style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = { chat.clear() }) { Text("Очистить") }
+                TextButton(onClick = onOpenSettings) { Text("Настройки") }
             }
+            LazyColumn(
+                modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp),
+                state = listState,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(messages) { MessageBubble(it) }
+                if (streamingText.isNotEmpty()) {
+                    item { MessageBubble(ChatController.UiMessage(Role.ASSISTANT, streamingText + " ▋")) }
+                }
+            }
+            error?.let {
+                Text("⚠ $it", color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(horizontal = 16.dp))
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedTextField(
+                    value = input,
+                    onValueChange = { input = it },
+                    modifier = Modifier.weight(1f),
+                    placeholder = { Text("Сообщение…") },
+                    enabled = !streaming,
+                    maxLines = 4,
+                )
+                Button(
+                    enabled = !streaming && input.isNotBlank(),
+                    onClick = {
+                        chat.send(input, scope)
+                        input = ""
+                    },
+                ) { Text("➤") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MessageBubble(message: ChatController.UiMessage) {
+    val isUser = message.role == Role.USER
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start,
+    ) {
+        Surface(
+            shape = MaterialTheme.shapes.large,
+            color = if (isUser) MaterialTheme.colorScheme.primaryContainer
+            else MaterialTheme.colorScheme.surfaceVariant,
+            modifier = Modifier.widthIn(max = 320.dp),
+        ) {
+            Text(message.content, Modifier.padding(12.dp))
+        }
+    }
+}
+
+@Composable
+private fun SettingsScreen(settingsRepo: SettingsRepository, onBack: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val tester = remember { ConnectionTester() }
+    val saved by settingsRepo.settings.collectAsState()
+
+    var baseUrl by remember { mutableStateOf(saved.baseUrl) }
+    var apiKey by remember { mutableStateOf(saved.apiKey) }
+    var model by remember { mutableStateOf(saved.model) }
+    var status by remember { mutableStateOf("Готово к тесту") }
+    var output by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+
+    Scaffold { padding ->
+        Column(
+            modifier = Modifier.fillMaxSize().padding(padding).padding(16.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Настройки модели", style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = onBack) { Text("← Чат") }
+            }
+            OutlinedTextField(
+                value = baseUrl, onValueChange = { baseUrl = it },
+                label = { Text("Сервер (baseUrl)") }, singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+                value = apiKey, onValueChange = { apiKey = it },
+                label = { Text("API key") }, singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+                value = model, onValueChange = { model = it },
+                label = { Text("Модель") }, singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Button(onClick = {
+                    settingsRepo.save(AppSettings(baseUrl, apiKey, model))
+                    status = "Сохранено"
+                }) { Text("Сохранить") }
+                Button(
+                    enabled = !busy,
+                    onClick = {
+                        busy = true
+                        output = ""
+                        status = "Стрим…"
+                        val req = AppSettings(baseUrl, apiKey, model)
+                        scope.launch {
+                            val result = tester.test(req) { delta -> output += delta }
+                            status = result.fold(
+                                onSuccess = { "OK, ответ получен" },
+                                onFailure = { "Ошибка: ${it.message}" },
+                            )
+                            busy = false
+                        }
+                    },
+                ) { Text(if (busy) "Тест…" else "Тест соединения") }
+            }
+            if (output.isNotEmpty()) {
+                Text("Ответ:", style = MaterialTheme.typography.labelLarge)
+                Text(output)
+            }
+            Text(status, style = MaterialTheme.typography.bodySmall)
         }
     }
 }
