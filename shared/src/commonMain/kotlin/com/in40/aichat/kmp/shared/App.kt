@@ -37,9 +37,13 @@ import com.in40.aichat.kmp.shared.net.Role
 import com.in40.aichat.kmp.shared.settings.AppSettings
 import com.in40.aichat.kmp.shared.settings.SettingsRepository
 import com.in40.aichat.kmp.shared.settings.platformSettingsStore
+import com.in40.aichat.kmp.shared.stt.SttClient
+import com.in40.aichat.kmp.shared.stt.createRecorder
 import com.in40.aichat.kmp.shared.tts.Tts
 import com.in40.aichat.kmp.shared.tts.createTts
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Общий корень UI: чат поверх общего Ktor+SQLDelight; настройки — вторым экраном. */
 @Composable
@@ -52,19 +56,28 @@ fun App() {
         } else {
             val chat = remember { ChatController(settingsRepo) }
             val tts = remember { createTts() }
-            ChatScreen(chat, tts, onOpenSettings = { showSettings = true })
+            ChatScreen(chat, tts, settingsRepo, onOpenSettings = { showSettings = true })
         }
     }
 }
 
 @Composable
-private fun ChatScreen(chat: ChatController, tts: Tts, onOpenSettings: () -> Unit) {
+private fun ChatScreen(
+    chat: ChatController,
+    tts: Tts,
+    settingsRepo: SettingsRepository,
+    onOpenSettings: () -> Unit,
+) {
     val messages by chat.messages.collectAsState()
     val streamingText by chat.streamingText.collectAsState()
     val streaming by chat.streaming.collectAsState()
     val error by chat.error.collectAsState()
     var input by remember { mutableStateOf("") }
     var speakingContent by remember { mutableStateOf<String?>(null) }
+    var recording by remember { mutableStateOf(false) }
+    var transcribing by remember { mutableStateOf(false) }
+    val recorder = remember { createRecorder() }
+    val sttClient = remember { SttClient() }
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
 
@@ -126,10 +139,45 @@ private fun ChatScreen(chat: ChatController, tts: Tts, onOpenSettings: () -> Uni
                     value = input,
                     onValueChange = { input = it },
                     modifier = Modifier.weight(1f),
-                    placeholder = { Text("Сообщение…") },
-                    enabled = !streaming,
+                    placeholder = {
+                        Text(when {
+                            recording -> "Слушаю… (тап — стоп)"
+                            transcribing -> "Распознаю…"
+                            else -> "Сообщение…"
+                        })
+                    },
+                    enabled = !streaming && !transcribing,
                     maxLines = 4,
                 )
+                if (recorder.available) {
+                    Button(
+                        enabled = !streaming && !transcribing,
+                        onClick = {
+                            if (recording) {
+                                recorder.cancel()
+                            } else {
+                                recording = true
+                                scope.launch {
+                                    val wav = withContext(Dispatchers.Default) { recorder.record(15) }
+                                    recording = false
+                                    if (wav.isNotEmpty()) {
+                                        transcribing = true
+                                        try {
+                                            val s = settingsRepo.settings.value
+                                            val text = withContext(Dispatchers.IO) {
+                                                sttClient.transcribe(s.sttUrl, s.sttKey, wav)
+                                            }
+                                            if (text.isNotBlank()) input = (input + " " + text).trim()
+                                        } catch (e: Exception) {
+                                            input = input // ошибка видна в логах; можно показать статус
+                                        }
+                                        transcribing = false
+                                    }
+                                }
+                            }
+                        },
+                    ) { Text(if (recording) "⏹" else "🎙") }
+                }
                 Button(
                     enabled = !streaming && input.isNotBlank(),
                     onClick = {

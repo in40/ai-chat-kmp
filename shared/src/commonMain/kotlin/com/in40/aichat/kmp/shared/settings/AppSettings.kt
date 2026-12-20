@@ -9,12 +9,16 @@ data class AppSettings(
     val baseUrl: String,
     val apiKey: String,
     val model: String,
+    val sttUrl: String = SettingsDefaults.STT_URL,
+    val sttKey: String = SettingsDefaults.STT_KEY,
 )
 
 object SettingsDefaults {
     const val BASE_URL = "https://chat.sorokinonline.com/chat27b/v1"
     const val API_KEY = "sk-22c7d786a8c5f6cdd6e0ef3b88cdb9d1d7f435ba31726dff"
     const val MODEL = "qwen3.5-27b-q8-mtp-vision"
+    const val STT_URL = "https://langflow2.sorokinonline.com/stt"
+    const val STT_KEY = "sk-q1y_ww4OUICwc-laBKuTbwlTUJuYrxgw888qgclAr08"
 }
 
 /** Репозиторий настроек поверх [SettingsStore]; изменения — через [StateFlow]. */
