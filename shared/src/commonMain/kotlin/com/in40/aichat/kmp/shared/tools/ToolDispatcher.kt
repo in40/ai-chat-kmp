@@ -1,0 +1,47 @@
+package com.in40.aichat.kmp.shared.tools
+
+import com.in40.aichat.kmp.shared.epa.EpaClient
+import com.in40.aichat.kmp.shared.settings.SettingsDefaults
+import io.ktor.http.encodeURLParameter
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+
+/**
+ * Маршрутизация вызовов инструментов: epa_* — локально через EpaClient (тоннель MAM),
+ * остальные — MCP.
+ */
+class ToolDispatcher(private val mcp: McpToolClient, private val epa: EpaClient) {
+
+    suspend fun execute(name: String, argumentsJson: String): String = when (name) {
+        TOOL_EPA_CLIENT -> epaClientInfo(argumentsJson)
+        TOOL_EPA_SEARCH -> epaSearch(argumentsJson)
+        else -> mcp.execute(name, argumentsJson)
+    }
+
+    private suspend fun epaClientInfo(argumentsJson: String): String {
+        val slx = arg(argumentsJson, "slxId") ?: SettingsDefaults.EPA_SLX
+        val (code, text) = epa.callApi("${SettingsDefaults.EPA_API}?slxid=$slx&vtb_orgid=0")
+        return if (code in 200..299) text else "EPA HTTP $code: ${text.take(200)}"
+    }
+
+    private suspend fun epaSearch(argumentsJson: String): String {
+        val q = arg(argumentsJson, "searchText") ?: error("epa_search: нет searchText")
+        val url = "${SettingsDefaults.EPA_SEARCH}?searchText=${q.encodeURLParameter()}&page=0&size=20&cutIds=1"
+        val (code, text) = epa.callApi(url)
+        return if (code in 200..299) text else "EPA HTTP $code: ${text.take(200)}"
+    }
+
+    private fun arg(jsonStr: String, key: String): String? =
+        runCatching {
+            val obj: JsonObject = Json.parseToJsonElement(jsonStr).jsonObject
+            (obj[key] as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull
+        }.getOrNull()
+
+    companion object {
+        const val TOOL_EPA_CLIENT = "epa_client_info"
+        const val TOOL_EPA_SEARCH = "epa_search"
+    }
+}

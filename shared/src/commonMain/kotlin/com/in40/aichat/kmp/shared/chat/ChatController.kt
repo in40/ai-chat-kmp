@@ -2,13 +2,18 @@ package com.in40.aichat.kmp.shared.chat
 
 import com.in40.aichat.kmp.shared.db.ChatDatabase
 import com.in40.aichat.kmp.shared.db.createDriver
+import com.in40.aichat.kmp.shared.epa.MamBridge
+import com.in40.aichat.kmp.shared.epa.createMamBridge
 import com.in40.aichat.kmp.shared.net.ChatEvent
+import com.in40.aichat.kmp.shared.net.LangflowClient
 import com.in40.aichat.kmp.shared.net.ChatMessage
 import com.in40.aichat.kmp.shared.net.ChatRequest
 import com.in40.aichat.kmp.shared.net.OpenAiClient
 import com.in40.aichat.kmp.shared.net.Role
 import com.in40.aichat.kmp.shared.net.ToolCall
+import com.in40.aichat.kmp.shared.epa.EpaClient
 import com.in40.aichat.kmp.shared.tools.McpToolClient
+import com.in40.aichat.kmp.shared.tools.ToolDispatcher
 import com.in40.aichat.kmp.shared.tools.ToolRegistry
 import com.in40.aichat.kmp.shared.settings.SettingsRepository
 import kotlinx.coroutines.CoroutineScope
@@ -26,8 +31,12 @@ class ChatController(
     private val settingsRepo: SettingsRepository,
     private val chatRepo: ChatRepository = ChatRepository(ChatDatabase(createDriver())),
     private val client: OpenAiClient = OpenAiClient(),
+    private val mam: MamBridge = createMamBridge(),
 ) {
     data class UiMessage(val role: Role, val content: String)
+
+    /** Идентификатор сессии Langflow (постоянный на запуск приложения). */
+    private val session: String = "kmp-" + kotlinx.datetime.Clock.System.now().toEpochMilliseconds()
 
     private val _messages = MutableStateFlow(chatRepo.history().map { UiMessage(it.first, it.second) })
     val messages: StateFlow<List<UiMessage>> = _messages.asStateFlow()
@@ -52,9 +61,19 @@ class ChatController(
             _streaming.value = true
             _streamingText.value = ""
             val s = settingsRepo.settings.value
-            val mcp = McpToolClient(s.mcpUrl, s.mcpKey)
             var msgs = chatRepo.history().map { ChatMessage(it.first, it.second) }
-            var round = 0
+            if (s.llmMode == "flow") {
+                // ИФТ: один запрос в Langflow flow, без tool-цикла и стрима.
+                val question = msgs.lastOrNull { it.role == Role.USER }?.content ?: ""
+                runCatching {
+                    LangflowClient().run(s.langflowUrl, s.langflowKey, s.langflowFlowId, question, session)
+                }.onSuccess { _streamingText.value = it }
+                    .onFailure { _error.value = it.message }
+            } else {
+                val mcp = McpToolClient(s.mcpUrl, s.mcpKey)
+                val dispatcher = ToolDispatcher(mcp, EpaClient(mam))
+                val toolDefs = if (mam.available) ToolRegistry.ALL else ToolRegistry.WEB_ONLY
+                var round = 0
             while (round < 4) {
                 round++
                 val calls = mutableListOf<ToolCall>()
@@ -64,7 +83,7 @@ class ChatController(
                         apiKey = s.apiKey,
                         model = s.model,
                         messages = msgs,
-                        tools = ToolRegistry.ALL,
+                        tools = toolDefs,
                     )
                 ).collect { event ->
                     when (event) {
@@ -79,10 +98,11 @@ class ChatController(
                 // Модель вызвала инструменты: отдаём ей результаты и спрашиваем снова.
                 msgs += ChatMessage(Role.ASSISTANT, _streamingText.value, toolCalls = calls)
                 for (call in calls) {
-                    val result = runCatching { mcp.execute(call.name, call.arguments) }
+                    val result = runCatching { dispatcher.execute(call.name, call.arguments) }
                         .getOrElse { e -> "Ошибка инструмента ${call.name}: ${e.message}" }
                     msgs += ChatMessage(Role.TOOL, result, toolCallId = call.id)
                 }
+            }
             }
             val answer = _streamingText.value
             if (answer.isNotEmpty()) {

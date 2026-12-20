@@ -13,6 +13,11 @@ data class AppSettings(
     val sttKey: String = SettingsDefaults.STT_KEY,
     val mcpUrl: String = SettingsDefaults.MCP_URL,
     val mcpKey: String = SettingsDefaults.MCP_KEY,
+    /** "bench" — внешняя модель напрямую; "flow" — ИФТ Langflow. */
+    val llmMode: String = "bench",
+    val langflowUrl: String = SettingsDefaults.LANGFLOW_URL,
+    val langflowKey: String = SettingsDefaults.LANGFLOW_KEY,
+    val langflowFlowId: String = SettingsDefaults.LANGFLOW_FLOW_ID,
 )
 
 object SettingsDefaults {
@@ -23,6 +28,14 @@ object SettingsDefaults {
     const val STT_KEY = "sk-q1y_ww4OUICwc-laBKuTbwlTUJuYrxgw888qgclAr08"
     const val MCP_URL = "https://chat.sorokinonline.com/mcp/"
     const val MCP_KEY = "sk-live-a1b2c3d4e5f6"
+    const val EPA_BASE = "https://epa-ig-if-lb.test.vtb.ru"
+    const val EPA_TOKEN_BASE = "https://chcp-authorization-service.chcp-if.test.vtb.ru"
+    const val EPA_API = "https://iftykc-gw-fapi-main-lb.test.vtb.ru/ui-api-web/kib/spcp/reports-mobile/v1/client-info"
+    const val EPA_SEARCH = "https://cbp-if.test.vtb.ru/ui-api-web/kib/chcp/search/v1/ss/match-all"
+    const val EPA_SLX = "Q6UJ9A90ZXSH"
+    const val LANGFLOW_URL = "https://langflow2.sorokinonline.com"
+    const val LANGFLOW_KEY = "sk-q1y_ww4OUICwc-laBKuTbwlTUJuYrxgw888qgclAr08"
+    const val LANGFLOW_FLOW_ID = "756454a0-d5c6-4473-a675-584c34e44d9f"
 }
 
 /** Репозиторий настроек поверх [SettingsStore]; изменения — через [StateFlow]. */

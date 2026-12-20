@@ -1,0 +1,171 @@
+package com.in40.aichat.kmp.shared.epa
+
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.ProxyBuilder
+import io.ktor.client.engine.cio.CIO
+import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.plugins.cookies.HttpCookies
+import io.ktor.client.request.get
+import io.ktor.client.request.header
+import io.ktor.client.request.post
+import io.ktor.client.request.setBody
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentType
+import io.ktor.http.contentType
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
+
+/** EPA gateway пропускает только этот whitelist-User-Agent. */
+private const val EPA_UA = "PCBMobile/3.5.1 (IOS; 17.2)"
+
+/**
+ * Двухшаговый логин EPA (ИФТ) через тоннель MAM — порт боевого EpaClient:
+ *  1. POST {base}/authenticate/mobileapp/staff (Name/Password callbacks, cookie-сессия);
+ *  2. POST {tokenBase}/oidctokenchcp/json {"code":...} → access_token.
+ * Токен кэшируется в памяти процесса, при 401 — перевыпуск.
+ */
+class EpaClient(private val mam: MamBridge, private val settings: EpaSettings = EpaSettings()) {
+
+    data class EpaSettings(
+        val baseUrl: String = com.in40.aichat.kmp.shared.settings.SettingsDefaults.EPA_BASE,
+        val tokenBase: String = com.in40.aichat.kmp.shared.settings.SettingsDefaults.EPA_TOKEN_BASE,
+    )
+
+    private data class Token(val value: String, val expiresAtMs: Long)
+
+    private val mutex = Mutex()
+    private var cached: Token? = null
+    private val json = Json { ignoreUnknownKeys = true }
+
+    /** GET [url] с EPA-токеном; 401 → перевыпуск и один повтор. */
+    suspend fun callApi(url: String): Pair<Int, String> {
+        var token = obtainToken()
+        var (code, text) = get(url, token)
+        if (code == 401) {
+            cached = null
+            token = obtainToken()
+            val retry = get(url, token)
+            code = retry.first; text = retry.second
+        }
+        return code to text
+    }
+
+    private suspend fun get(url: String, token: String): Pair<Int, String> = httpClient().use { client ->
+        val resp = client.get(url) {
+            header("Authorization", "Bearer $token")
+            header("User-Agent", EPA_UA)
+        }
+        resp.status.value to resp.bodyAsText()
+    }
+
+    private suspend fun obtainToken(): String {
+        cached?.let { if (it.expiresAtMs > nowMs()) return it.value }
+        return mutex.withLock {
+            cached?.let { if (it.expiresAtMs > nowMs()) return@withLock it.value }
+            val creds = mam.epaCredentials() ?: error("EPA: MAM не авторизован (нет учётных данных)")
+            val token = exchange(creds.first, creds.second)
+            cached = token
+            token.value
+        }
+    }
+
+    private suspend fun exchange(username: String, password: String): Token {
+        val base = settings.baseUrl.trimEnd('/')
+        val http = cookieClient()
+        try {
+            var authText = ""
+            var lastErr = "EPA step1: не выполнено"
+            for (name in listOf(username, username.substringBefore('@')).distinct()) {
+                val authBody = buildJsonObject {
+                    put("callbacks", buildJsonArray {
+                        add(callback("NameCallback", "IDToken1", name))
+                        add(callback("PasswordCallback", "IDToken2", password))
+                    })
+                }
+                val resp = http.post("$base/authenticate/mobileapp/staff?authIndexType=service&realm=%2Fstaff%2Fmobileapp&authIndexValue=default") {
+                    contentType(ContentType.Application.Json)
+                    header("User-Agent", EPA_UA)
+                    setBody(authBody.toString())
+                }
+                authText = resp.bodyAsText()
+                if (resp.status.value in 200..299) { lastErr = ""; break }
+                lastErr = "EPA step1 HTTP ${resp.status.value}: ${authText.take(300)}"
+            }
+            if (lastErr.isNotEmpty()) error(lastErr)
+
+            val code = extractCode(authText) ?: error("EPA step1: нет code в ответе: ${authText.take(300)}")
+
+            val tokResp = http.post("${settings.tokenBase.trimEnd('/')}/oidctokenchcp/json") {
+                contentType(ContentType.Application.Json)
+                header("User-Agent", EPA_UA)
+                setBody(buildJsonObject { put("code", code) }.toString())
+            }
+            val tokText = tokResp.bodyAsText()
+            if (tokResp.status.value !in 200..299) error("EPA step2 HTTP ${tokResp.status.value}: ${tokText.take(300)}")
+            val obj = json.parseToJsonElement(tokText).jsonObject
+            val raw = (obj["access_token"] as? JsonPrimitive)?.contentOrNull
+                ?: error("EPA step2: нет access_token: ${tokText.take(300)}")
+            val ttl = (obj["expires_in"] as? JsonPrimitive)?.contentOrNull?.toLongOrNull() ?: 3600L
+            return Token(raw.removePrefix("Bearer ").trim(), nowMs() + (ttl - 10).coerceAtLeast(1) * 1000)
+        } finally {
+            http.close()
+        }
+    }
+
+    private fun callback(type: String, inputName: String, value: String): JsonElement =
+        buildJsonObject {
+            put("type", type)
+            put("input", buildJsonArray {
+                add(buildJsonObject { put("name", inputName); put("value", value) })
+            })
+        }
+
+    /** tokenId, output callback'а или длинное поле code/token. */
+    private fun extractCode(text: String): String? {
+        val obj = runCatching { json.parseToJsonElement(text).jsonObject }.getOrNull() ?: return null
+        (obj["tokenId"] as? JsonPrimitive)?.contentOrNull?.let { return it }
+        (obj["code"] as? JsonPrimitive)?.contentOrNull?.let { return it }
+        (obj["access_token"] as? JsonPrimitive)?.contentOrNull?.let { return it }
+        val cbs = obj["callbacks"] as? JsonArray ?: return null
+        for (cb in cbs) {
+            val outs = (cb as? JsonObject)?.get("output") as? JsonArray ?: continue
+            for (o in outs) {
+                val v = (o as? JsonObject)?.get("value") as? JsonPrimitive ?: continue
+                val s = v.contentOrNull ?: continue
+                if (s.length >= 16) return s
+            }
+        }
+        return null
+    }
+
+    private suspend fun httpClient(): HttpClient = buildClient(withCookies = false)
+    private suspend fun cookieClient(): HttpClient = buildClient(withCookies = true)
+
+    private suspend fun buildClient(withCookies: Boolean): HttpClient {
+        val px = mam.proxy()
+        return HttpClient(CIO) {
+            if (withCookies) install(HttpCookies) // дефолтное accept-all хранилище
+            install(HttpTimeout) {
+                requestTimeoutMillis = 60_000
+                connectTimeoutMillis = 20_000
+                socketTimeoutMillis = 60_000
+            }
+            if (px != null) engine {
+                proxy = ProxyBuilder.http(io.ktor.http.Url("http://${px.first}:${px.second}"))
+            }
+        }
+    }
+
+    private fun nowMs(): Long = kotlinx.datetime.Clock.System.now().toEpochMilliseconds()
+}
