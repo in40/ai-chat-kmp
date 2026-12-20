@@ -23,6 +23,7 @@ class ConnectionTester(private val client: OpenAiClient = OpenAiClient()) {
             when (event) {
                 is ChatEvent.Content -> { sb.append(event.text); onDelta(event.text) }
                 is ChatEvent.Reasoning -> Unit
+                is ChatEvent.ToolCallReady -> Unit
                 ChatEvent.Done -> Unit
                 is ChatEvent.Failed -> error = event.message
             }

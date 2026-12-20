@@ -11,6 +11,8 @@ data class AppSettings(
     val model: String,
     val sttUrl: String = SettingsDefaults.STT_URL,
     val sttKey: String = SettingsDefaults.STT_KEY,
+    val mcpUrl: String = SettingsDefaults.MCP_URL,
+    val mcpKey: String = SettingsDefaults.MCP_KEY,
 )
 
 object SettingsDefaults {
@@ -19,6 +21,8 @@ object SettingsDefaults {
     const val MODEL = "qwen3.5-27b-q8-mtp-vision"
     const val STT_URL = "https://langflow2.sorokinonline.com/stt"
     const val STT_KEY = "sk-q1y_ww4OUICwc-laBKuTbwlTUJuYrxgw888qgclAr08"
+    const val MCP_URL = "https://chat.sorokinonline.com/mcp/"
+    const val MCP_KEY = "sk-live-a1b2c3d4e5f6"
 }
 
 /** Репозиторий настроек поверх [SettingsStore]; изменения — через [StateFlow]. */

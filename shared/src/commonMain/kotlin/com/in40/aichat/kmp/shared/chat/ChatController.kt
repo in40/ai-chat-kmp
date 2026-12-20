@@ -7,6 +7,9 @@ import com.in40.aichat.kmp.shared.net.ChatMessage
 import com.in40.aichat.kmp.shared.net.ChatRequest
 import com.in40.aichat.kmp.shared.net.OpenAiClient
 import com.in40.aichat.kmp.shared.net.Role
+import com.in40.aichat.kmp.shared.net.ToolCall
+import com.in40.aichat.kmp.shared.tools.McpToolClient
+import com.in40.aichat.kmp.shared.tools.ToolRegistry
 import com.in40.aichat.kmp.shared.settings.SettingsRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -49,18 +52,36 @@ class ChatController(
             _streaming.value = true
             _streamingText.value = ""
             val s = settingsRepo.settings.value
-            val request = ChatRequest(
-                baseUrl = s.baseUrl,
-                apiKey = s.apiKey,
-                model = s.model,
-                messages = chatRepo.history().map { ChatMessage(it.first, it.second) },
-            )
-            client.streamChat(request).collect { event ->
-                when (event) {
-                    is ChatEvent.Content -> _streamingText.update { it + event.text }
-                    is ChatEvent.Reasoning -> Unit
-                    ChatEvent.Done -> Unit
-                    is ChatEvent.Failed -> _error.value = event.message
+            val mcp = McpToolClient(s.mcpUrl, s.mcpKey)
+            var msgs = chatRepo.history().map { ChatMessage(it.first, it.second) }
+            var round = 0
+            while (round < 4) {
+                round++
+                val calls = mutableListOf<ToolCall>()
+                client.streamChat(
+                    ChatRequest(
+                        baseUrl = s.baseUrl,
+                        apiKey = s.apiKey,
+                        model = s.model,
+                        messages = msgs,
+                        tools = ToolRegistry.ALL,
+                    )
+                ).collect { event ->
+                    when (event) {
+                        is ChatEvent.Content -> _streamingText.update { it + event.text }
+                        is ChatEvent.Reasoning -> Unit
+                        is ChatEvent.ToolCallReady -> calls.add(event.call)
+                        ChatEvent.Done -> Unit
+                        is ChatEvent.Failed -> _error.value = event.message
+                    }
+                }
+                if (calls.isEmpty() || _error.value != null) break
+                // Модель вызвала инструменты: отдаём ей результаты и спрашиваем снова.
+                msgs += ChatMessage(Role.ASSISTANT, _streamingText.value, toolCalls = calls)
+                for (call in calls) {
+                    val result = runCatching { mcp.execute(call.name, call.arguments) }
+                        .getOrElse { e -> "Ошибка инструмента ${call.name}: ${e.message}" }
+                    msgs += ChatMessage(Role.TOOL, result, toolCallId = call.id)
                 }
             }
             val answer = _streamingText.value

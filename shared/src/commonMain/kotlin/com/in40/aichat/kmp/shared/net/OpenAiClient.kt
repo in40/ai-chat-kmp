@@ -3,8 +3,8 @@ package com.in40.aichat.kmp.shared.net
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.cio.CIO
 import io.ktor.client.plugins.HttpTimeout
-import io.ktor.client.request.preparePost
 import io.ktor.client.request.header
+import io.ktor.client.request.preparePost
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsChannel
@@ -17,18 +17,20 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.add
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
-import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.addJsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
 
 /**
- * OpenAI-совместимый клиент на Ktor (CIO — работает и на Android, и на iOS).
- * Отдаёт стрим событий; контракт совпадает с Android-приложением (Content/Reasoning/Done/Failed).
+ * OpenAI-совместимый клиент на Ktor (CIO — Android и iOS).
+ * Стримит SSE: content/reasoning-дельты и tool_calls (накапливаются по index
+ * и отдаются одним событием перед Done) — контракт как в Android-приложении.
  */
 class OpenAiClient(private val http: HttpClient = defaultClient()) {
 
@@ -44,10 +46,37 @@ class OpenAiClient(private val http: HttpClient = defaultClient()) {
                     addJsonObject {
                         put("role", m.role.wire)
                         put("content", m.content)
+                        m.toolCallId?.let { put("tool_call_id", it) }
+                        if (m.toolCalls.isNotEmpty()) putJsonArray("tool_calls") {
+                            m.toolCalls.forEach { c ->
+                                addJsonObject {
+                                    put("id", c.id)
+                                    put("type", "function")
+                                    putJsonObject("function") {
+                                        put("name", c.name)
+                                        put("arguments", c.arguments)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if (request.tools.isNotEmpty()) putJsonArray("tools") {
+                request.tools.forEach { t ->
+                    addJsonObject {
+                        put("type", "function")
+                        putJsonObject("function") {
+                            put("name", t.name)
+                            put("description", t.description)
+                            put("parameters", Json.parseToJsonElement(t.parametersJson).jsonObject)
+                        }
                     }
                 }
             }
         }
+        // tool_calls приходят дельтами: id/имя в первом чанке, arguments копятся.
+        val acc = sortedMapOf<Int, ToolAcc>()
         try {
             http.preparePost(url) {
                 contentType(ContentType.Application.Json)
@@ -64,19 +93,40 @@ class OpenAiClient(private val http: HttpClient = defaultClient()) {
                     if (!line.startsWith("data:")) continue
                     val payload = line.removePrefix("data:").trim()
                     if (payload.isEmpty()) continue
-                    if (payload == "[DONE]") { emit(ChatEvent.Done); break }
+                    if (payload == "[DONE]") break
                     val delta = runCatching {
                         Json.parseToJsonElement(payload).jsonObject
-                            .optJsonObject("choices")?.jsonArray?.firstOrNull()?.jsonObject
-                            ?.optJsonObject("delta")
+                            .optJsonArray("choices")?.firstOrNull()?.jsonObject
                     }.getOrNull() ?: continue
                     delta.optJsonString("content")?.let { emit(ChatEvent.Content(it)) }
                     delta.optJsonString("reasoning_content")?.let { emit(ChatEvent.Reasoning(it)) }
+                    delta.optJsonArray("tool_calls")?.forEach { el ->
+                        val obj = el.jsonObject
+                        val index = (obj["index"] as? kotlinx.serialization.json.JsonPrimitive)
+                            ?.content?.toIntOrNull() ?: 0
+                        val fn = obj.optJsonObject("function")
+                        val a = acc.getOrPut(index) { ToolAcc() }
+                        obj.optJsonString("id")?.let { a.id = it }
+                        fn?.optJsonString("name")?.let { a.name = it }
+                        fn?.optJsonString("arguments")?.let { a.args.append(it) }
+                    }
                 }
+                acc.values.forEach { a ->
+                    if (a.name.isNotEmpty()) {
+                        emit(ChatEvent.ToolCallReady(ToolCall(a.id.ifEmpty { "call_${a.hashCode()}" }, a.name, a.args.toString())))
+                    }
+                }
+                emit(ChatEvent.Done)
             }
         } catch (e: Exception) {
             emit(ChatEvent.Failed(e.message ?: "network error"))
         }
+    }
+
+    private class ToolAcc {
+        var id: String = ""
+        var name: String = ""
+        val args = StringBuilder()
     }
 
     companion object {
@@ -89,6 +139,8 @@ class OpenAiClient(private val http: HttpClient = defaultClient()) {
         }
 
         private fun JsonObject.optJsonObject(key: String): JsonObject? = this[key] as? JsonObject
+        private fun JsonObject.optJsonArray(key: String): kotlinx.serialization.json.JsonArray? =
+            this[key] as? kotlinx.serialization.json.JsonArray
         private fun JsonObject.optJsonString(key: String): String? =
             (this[key] as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull
     }
