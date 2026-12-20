@@ -17,6 +17,12 @@ data class AppSettings(
     val ttsAuto: Boolean = false,
     val ttsSpeed: Float = 1f,
     val pinQuestion: Boolean = false,
+    /** 0 — выкл, 1 — regex (слой A), 2 — regex + LLM (слой B). */
+    val contextExtractionMode: Int = 1,
+    /** Неразрешённые плейсхолдеры → «определи из контекста» (слой D). */
+    val contextFallback: Boolean = true,
+    /** Цель LLM-экстракции: 0 — внешняя модель, 1 — ИФТ, 2 — активный режим. */
+    val extractionTarget: Int = 2,
     /** "bench" — внешняя модель напрямую; "flow" — ИФТ Langflow. */
     val llmMode: String = "bench",
     val langflowUrl: String = SettingsDefaults.LANGFLOW_URL,
@@ -82,6 +88,9 @@ class SettingsRepository(private val store: SettingsStore) {
         store.putString(KEY_TTS_SPEED, settings.ttsSpeed.toString())
         store.putString(KEY_LLM_MODE, settings.llmMode)
         store.putString(KEY_PIN_QUESTION, if (settings.pinQuestion) "1" else "0")
+        store.putString(KEY_EXTRACT_MODE, settings.contextExtractionMode.toString())
+        store.putString(KEY_CONTEXT_FALLBACK, if (settings.contextFallback) "1" else "0")
+        store.putString(KEY_EXTRACTION_TARGET, settings.extractionTarget.toString())
         _settings.value = settings
     }
 
@@ -97,6 +106,9 @@ class SettingsRepository(private val store: SettingsStore) {
         ttsSpeed = store.getString(KEY_TTS_SPEED)?.toFloatOrNull() ?: 1f,
         llmMode = store.getString(KEY_LLM_MODE) ?: "bench",
         pinQuestion = store.getString(KEY_PIN_QUESTION) == "1",
+        contextExtractionMode = store.getString(KEY_EXTRACT_MODE)?.toIntOrNull() ?: 1,
+        contextFallback = store.getString(KEY_CONTEXT_FALLBACK) != "0",
+        extractionTarget = store.getString(KEY_EXTRACTION_TARGET)?.toIntOrNull() ?: 2,
     )
 
     private companion object {
@@ -108,5 +120,8 @@ class SettingsRepository(private val store: SettingsStore) {
         const val KEY_TTS_SPEED = "settings.ttsSpeed"
         const val KEY_LLM_MODE = "settings.llmMode"
         const val KEY_PIN_QUESTION = "settings.pinQuestion"
+        const val KEY_EXTRACT_MODE = "settings.contextExtractionMode"
+        const val KEY_CONTEXT_FALLBACK = "settings.contextFallback"
+        const val KEY_EXTRACTION_TARGET = "settings.extractionTarget"
     }
 }

@@ -90,6 +90,7 @@ private fun ChatScreen(
     var searchQ by remember { mutableStateOf("") }
     var templatesOpen by remember { mutableStateOf(false) }
     var tplTick by remember { mutableStateOf(0) }
+    var msgTarget by remember { mutableStateOf(settingsRepo.settings.value.llmMode) }
     val recorder = remember { createRecorder() }
     val sttClient = remember { SttClient() }
     val scope = rememberCoroutineScope()
@@ -212,6 +213,19 @@ private fun ChatScreen(
                     modifier = Modifier.padding(horizontal = 16.dp))
             }
             Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text("Адресат:", style = MaterialTheme.typography.labelSmall)
+                TextButton(onClick = { msgTarget = "model" }) {
+                    Text(if (msgTarget == "model") "● Модель" else "Модель")
+                }
+                TextButton(onClick = { msgTarget = "flow" }) {
+                    Text(if (msgTarget == "flow") "● ИФТ" else "ИФТ")
+                }
+            }
+            Row(
                 modifier = Modifier.fillMaxWidth().padding(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -235,7 +249,7 @@ private fun ChatScreen(
                     keyboardActions = androidx.compose.foundation.text.KeyboardActions(
                         onSend = {
                             if (!streaming && input.isNotBlank()) {
-                                chat.send(input, scope); input = ""
+                                chat.send(input, scope, msgTarget); input = ""
                             }
                         },
                     ),
@@ -272,7 +286,7 @@ private fun ChatScreen(
                 Button(
                     enabled = !streaming && !recording && input.isNotBlank(),
                     onClick = {
-                        chat.send(input, scope)
+                        chat.send(input, scope, msgTarget)
                         input = ""
                     },
                 ) { Text("➤") }
@@ -282,6 +296,9 @@ private fun ChatScreen(
             }
             if (templatesOpen) {
                 val tpls = remember(tplTick) { chat.templates() }
+                LaunchedEffect(templatesOpen) {
+                    if (settingsRepo.settings.value.contextExtractionMode >= 2) chat.slotsLlm()
+                }
                 var newTitle by remember { mutableStateOf("") }
                 var newBody by remember { mutableStateOf("") }
                 Dialog(onDismissRequest = { templatesOpen = false }) {
@@ -296,7 +313,7 @@ private fun ChatScreen(
                                     TextButton(
                                         modifier = Modifier.weight(1f),
                                         onClick = {
-                                            input = (input + " " + body.replace("{slx}", chat.slx())).trim()
+                                            input = (input + " " + chat.fillTemplate(body)).trim()
                                             templatesOpen = false
                                         },
                                     ) { Text(title, maxLines = 1) }
@@ -439,6 +456,31 @@ private fun SettingsScreen(settingsRepo: SettingsRepository, onBack: () -> Unit)
                     onCheckedChange = { v -> settingsRepo.update { it.copy(pinQuestion = v) } },
                 )
                 Text("Вопрос к верху")
+            }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Слоты:")
+                Button(onClick = { settingsRepo.update { it.copy(contextExtractionMode = 0) } }) {
+                    Text(if (saved.contextExtractionMode == 0) "Выкл ✓" else "Выкл")
+                }
+                Button(onClick = { settingsRepo.update { it.copy(contextExtractionMode = 1) } }) {
+                    Text(if (saved.contextExtractionMode == 1) "Текст ✓" else "Текст")
+                }
+                Button(onClick = { settingsRepo.update { it.copy(contextExtractionMode = 2) } }) {
+                    Text(if (saved.contextExtractionMode == 2) "+LLM ✓" else "+LLM")
+                }
+            }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Switch(
+                    checked = saved.contextFallback,
+                    onCheckedChange = { v -> settingsRepo.update { it.copy(contextFallback = v) } },
+                )
+                Text("«определи из контекста»")
             }
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),

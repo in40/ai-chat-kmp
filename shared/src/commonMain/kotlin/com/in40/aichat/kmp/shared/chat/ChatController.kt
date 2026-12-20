@@ -17,6 +17,7 @@ import com.in40.aichat.kmp.shared.settings.SettingsDefaults
 import com.in40.aichat.kmp.shared.tools.McpToolClient
 import com.in40.aichat.kmp.shared.tools.ToolDispatcher
 import com.in40.aichat.kmp.shared.tools.ToolRegistry
+import com.in40.aichat.kmp.shared.util.ContextExtractor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -73,9 +74,61 @@ class ChatController(
 
     fun ratingStats(): Pair<Int, Int> = chatRepo.ratingStats()
 
+    // --- слоты сценариев -------------------------------------------------------
+
+    private var slotCacheKey = ""
+    private var slotCache: Map<String, String> = emptyMap()
+
+    /** Слой A: regex-извлечение из истории (кэш по числу сообщений). */
+    fun slots(): Map<String, String> {
+        val s = settingsRepo.settings.value
+        if (s.contextExtractionMode == 0) return emptyMap()
+        val key = _messages.value.size.toString()
+        if (key != slotCacheKey) {
+            slotCache = ContextExtractor.extract(_messages.value.map { it.content })
+            slotCacheKey = key
+        }
+        return slotCache
+    }
+
+    /** Слой B: дозаполнить слоты одним запросом к модели (цель — по настройке). */
+    suspend fun slotsLlm(): Map<String, String> {
+        val base = slots()
+        val s = settingsRepo.settings.value
+        if (s.contextExtractionMode < 2) return base
+        val dialog = _messages.value.takeLast(20).joinToString("\n") {
+            (if (it.role == Role.USER) "Клиент: " else "Модель: ") + it.content.take(500)
+        }
+        val prompt = "Извлеки из диалога сущности и верни ТОЛЬКО JSON вида " +
+            "{\"client\":\"...\",\"company\":\"...\",\"inn\":\"...\",\"date\":\"...\",\"slx\":\"...\"}. " +
+            "Если сущности нет — пропусти ключ. Диалог:\n$dialog"
+        val sb = StringBuilder()
+        val useFlow = s.extractionTarget == 1 || (s.extractionTarget == 2 && s.llmMode == "flow")
+        runCatching {
+            if (useFlow) {
+                sb.append(LangflowClient().run(s.langflowUrl, s.langflowKey, s.langflowFlowId, prompt, session))
+            } else {
+                client.streamChat(
+                    ChatRequest(s.baseUrl, s.apiKey, s.model, listOf(ChatMessage(Role.USER, prompt)), maxTokens = 200)
+                ).collect { ev -> if (ev is ChatEvent.Content) sb.append(ev.text) }
+            }
+        }
+        val llm = ContextExtractor.parseSlotsJson(sb.toString())
+        return base + llm.filterKeys { it !in base }
+    }
+
+    /** Подстановка слотов в шаблон с учётом слоя D (contextFallback). */
+    fun fillTemplate(body: String): String {
+        val s = settingsRepo.settings.value
+        val base = slots()
+        val sl = if ("slx" in base) base else base + ("slx" to SettingsDefaults.EPA_SLX)
+        return if (s.contextFallback) ContextExtractor.fillWithFallback(body, sl)
+        else ContextExtractor.fill(body, sl)
+    }
+
     private var job: kotlinx.coroutines.Job? = null
 
-    fun send(text: String, scope: CoroutineScope) {
+    fun send(text: String, scope: CoroutineScope, target: String? = null) {
         val trimmed = text.trim()
         if (trimmed.isEmpty() || _streaming.value) return
         _error.value = null
@@ -86,11 +139,12 @@ class ChatController(
             _streamingText.value = ""
             ttsHooks?.onStreamStart()
             val s = settingsRepo.settings.value
+            val mode = target ?: s.llmMode
             var msgs = buildList {
                 add(ChatMessage(Role.SYSTEM, s.systemPrompt))
                 chatRepo.history().forEach { add(ChatMessage(it.role, it.content)) }
             }
-            if (s.llmMode == "flow") {
+            if (mode == "flow") {
                 // ИФТ: один запрос в Langflow flow, без tool-цикла и стрима.
                 runCatching {
                     LangflowClient().run(s.langflowUrl, s.langflowKey, s.langflowFlowId, trimmed, session)
