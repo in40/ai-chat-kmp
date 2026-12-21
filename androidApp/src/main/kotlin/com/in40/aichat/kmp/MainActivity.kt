@@ -15,6 +15,6 @@ class MainActivity : ComponentActivity() {
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1)
         }
-        setContent { App() }
+        setContent { App(BuildConfig.BUILD_STAMP + " · v" + BuildConfig.VERSION_NAME) }
     }
 }

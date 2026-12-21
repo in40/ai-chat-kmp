@@ -129,14 +129,14 @@ import kotlin.math.roundToInt
 
 /** Общий корень UI: чат поверх общего Ktor+SQLDelight; настройки — вторым экраном. */
 @Composable
-fun App() {
+fun App(buildStamp: String = "dev") {
     val settingsRepo = remember { SettingsRepository(platformSettingsStore()) }
     val saved by settingsRepo.settings.collectAsState()
     val dark = when (saved.themeMode) { 1 -> false; 2 -> true; else -> isSystemInDarkTheme() }
     AiChatTheme(darkTheme = dark) {
         var showSettings by remember { mutableStateOf(false) }
         if (showSettings) {
-            SettingsScreen(settingsRepo) { showSettings = false }
+            SettingsScreen(settingsRepo, buildStamp) { showSettings = false }
         } else {
             val chat = remember { ChatController(settingsRepo) }
             val tts = remember { createTts() }
@@ -696,7 +696,7 @@ private fun ActionIcon(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SettingsScreen(settingsRepo: SettingsRepository, onBack: () -> Unit) {
+private fun SettingsScreen(settingsRepo: SettingsRepository, buildStamp: String, onBack: () -> Unit) {
     val saved by settingsRepo.settings.collectAsState()
     fun upd(t: (AppSettings) -> AppSettings) = settingsRepo.update(t)
     @Composable
@@ -728,7 +728,16 @@ private fun SettingsScreen(settingsRepo: SettingsRepository, onBack: () -> Unit)
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Настройки") },
+                title = {
+                    Column {
+                        Text("Настройки")
+                        Text(
+                            "Сборка: $buildStamp",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад")
