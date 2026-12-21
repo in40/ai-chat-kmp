@@ -239,7 +239,10 @@ class ChatController(
                 EpaClient.EpaSettings(baseUrl = s.epaBase, tokenBase = s.epaTokenBase),
             )
             val dispatcher = ToolDispatcher(mcp, epa, s.epaApi, s.epaSearch, s.epaSlx)
-            val toolDefs = ToolRegistry.forSettings(s.searchEnabled, mam.available)
+            // Боевой критерий EPA-доступности: заполненные поля настроек, а не факт авторизации MAM.
+            val epaReady = s.epaBase.isNotBlank() && s.epaApi.isNotBlank() &&
+                s.mamLogin.isNotBlank() && s.mamPassword.isNotBlank()
+            val toolDefs = ToolRegistry.forSettings(s.searchEnabled, epaReady || mam.available)
             if (mode == "flow") {
                 // ИФТ: Frontend Tools поверх Langflow-флоу (tool-цикл ≤5 раундов).
                 runCatching {

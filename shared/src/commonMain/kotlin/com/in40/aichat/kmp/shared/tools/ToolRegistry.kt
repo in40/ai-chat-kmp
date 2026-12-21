@@ -28,10 +28,10 @@ object ToolRegistry {
     /** Наружный режим (без MAM-контейнера): только интернет-инструменты. */
     val WEB_ONLY: List<ToolDef> = listOf(SEARCH, DATE)
 
-    /** Набор инструментов по настройкам: поиск опционален, EPA — только с MAM. */
-    fun forSettings(searchEnabled: Boolean, mamAvailable: Boolean): List<ToolDef> = buildList {
+    /** Набор инструментов по настройкам: поиск опционален, EPA — по боевому критерию: заполненные поля (не факт авторизации MAM). */
+    fun forSettings(searchEnabled: Boolean, epaAvailable: Boolean): List<ToolDef> = buildList {
         if (searchEnabled) add(SEARCH)
         add(DATE)
-        if (mamAvailable) { add(EPA_CLIENT); add(EPA_SEARCH) }
+        if (epaAvailable) { add(EPA_CLIENT); add(EPA_SEARCH) }
     }
 }
