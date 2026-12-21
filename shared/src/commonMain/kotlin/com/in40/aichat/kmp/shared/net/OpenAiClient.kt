@@ -88,8 +88,11 @@ class OpenAiClient(private val http: HttpClient = defaultClient()) {
                     emit(ChatEvent.Failed("HTTP ${resp.status.value}")); return@execute
                 }
                 val channel = resp.bodyAsChannel()
+                val raw = StringBuilder()
+                var gotContent = false
                 while (true) {
                     val line = channel.readUTF8Line() ?: break
+                    if (raw.length < 6000) raw.append(line).append('\n')
                     if (!line.startsWith("data:")) continue
                     val payload = line.removePrefix("data:").trim()
                     if (payload.isEmpty()) continue
@@ -98,7 +101,7 @@ class OpenAiClient(private val http: HttpClient = defaultClient()) {
                         Json.parseToJsonElement(payload).jsonObject
                             .optJsonArray("choices")?.firstOrNull()?.jsonObject
                     }.getOrNull() ?: continue
-                    delta.optJsonString("content")?.let { emit(ChatEvent.Content(it)) }
+                    delta.optJsonString("content")?.let { gotContent = true; emit(ChatEvent.Content(it)) }
                     delta.optJsonString("reasoning_content")?.let { emit(ChatEvent.Reasoning(it)) }
                     delta.optJsonArray("tool_calls")?.forEach { el ->
                         val obj = el.jsonObject
@@ -116,6 +119,10 @@ class OpenAiClient(private val http: HttpClient = defaultClient()) {
                         emit(ChatEvent.ToolCallReady(ToolCall(a.id.ifEmpty { "call_${a.hashCode()}" }, a.name, a.args.toString())))
                     }
                 }
+                // Отладка: парсер не извлёк ничего — показываем сырое тело ответа целиком.
+                if (!gotContent && acc.values.none { it.name.isNotEmpty() }) {
+                    emit(ChatEvent.Content("RAW RESPONSE:\n```\n" + raw.toString().take(6000) + "\n```"))
+                }
                 emit(ChatEvent.Done)
             }
         } catch (e: Exception) {
@@ -131,6 +138,7 @@ class OpenAiClient(private val http: HttpClient = defaultClient()) {
 
     companion object {
         fun defaultClient(): HttpClient = HttpClient(CIO) {
+            install(io.ktor.client.plugins.compression.ContentEncoding) { gzip(); deflate() }
             install(HttpTimeout) {
                 requestTimeoutMillis = 120_000
                 connectTimeoutMillis = 20_000

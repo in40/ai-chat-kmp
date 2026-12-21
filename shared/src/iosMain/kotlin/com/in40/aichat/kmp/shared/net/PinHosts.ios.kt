@@ -11,6 +11,7 @@ private fun build(
     px: Pair<String, Int>?,
     withCookies: Boolean,
 ): HttpClient = HttpClient(CIO) {
+    install(io.ktor.client.plugins.compression.ContentEncoding) { gzip(); deflate() }
     if (px != null) engine {
         proxy = ProxyBuilder.http(io.ktor.http.Url("http://${px.first}:${px.second}"))
     }
