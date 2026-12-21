@@ -292,6 +292,10 @@ class ChatController(
                 }
             }
             val answer = _streamingText.value
+            if (answer.isBlank() && _error.value == null) {
+                _error.value = if (mode == "flow") "Флоу вернул пустой ответ"
+                else "Модель вернула пустой ответ (HTTP 200, 0 символов)"
+            }
             ttsHooks?.onStreamEnd()
             if (answer.isNotEmpty()) {
                 val assistantId = chatRepo.insertAndId(sid, Role.ASSISTANT, answer)
