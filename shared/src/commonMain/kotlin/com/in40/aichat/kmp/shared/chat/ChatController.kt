@@ -226,6 +226,7 @@ class ChatController(
             _streaming.value = true
             _streamingText.value = ""
             ttsHooks?.onStreamStart()
+            try {
             val s = settingsRepo.settings.value
             val mode = target ?: s.llmMode
             var msgs = buildList {
@@ -279,10 +280,15 @@ class ChatController(
                     // Модель вызвала инструменты: отдаём ей результаты и спрашиваем снова.
                     msgs += ChatMessage(Role.ASSISTANT, _streamingText.value, toolCalls = calls)
                     for (call in calls) {
-                        val result = runCatching { dispatcher.execute(call.name, call.arguments) }
-                            .getOrElse { e -> "Ошибка инструмента ${call.name}: ${e.message}" }
+                        _status.value = "Инструмент: ${call.name}…"
+                        val result = runCatching {
+                            kotlinx.coroutines.withTimeout(60_000) {
+                                dispatcher.execute(call.name, call.arguments)
+                            }
+                        }.getOrElse { e -> "Ошибка инструмента ${call.name}: ${e.message}" }
                         msgs += ChatMessage(Role.TOOL, result, toolCallId = call.id)
                     }
+                    _status.value = null
                 }
             }
             val answer = _streamingText.value
@@ -291,9 +297,15 @@ class ChatController(
                 val assistantId = chatRepo.insertAndId(sid, Role.ASSISTANT, answer)
                 _messages.update { it + UiMessage(assistantId, Role.ASSISTANT, answer) }
             }
-            _streamingText.value = ""
-            _status.value = null
-            _streaming.value = false
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _error.value = e.message ?: e.javaClass.simpleName
+            } finally {
+                _streamingText.value = ""
+                _status.value = null
+                _streaming.value = false
+            }
         }
     }
 
