@@ -110,6 +110,7 @@ class OpenAiClient(private val http: HttpClient = defaultClient()) {
                     val delta = runCatching {
                         Json.parseToJsonElement(payload).jsonObject
                             .optJsonArray("choices")?.firstOrNull()?.jsonObject
+                            ?.optJsonObject("delta")
                     }.getOrNull() ?: continue
                     nParsed++
                     delta.optJsonString("content")?.let { nContent++; gotContent = true; emit(ChatEvent.Content(it)) }
