@@ -26,8 +26,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
- * Общее состояние чата: история из БД, system-промпт, tool-цикл, оценка ответов.
- * Один и тот же контроллер используют Android и iOS.
+ * Общее состояние чата: несколько диалогов-сессий, история из БД, system-промпт,
+ * tool-цикл, оценка ответов. Один контроллер используют Android и iOS.
  */
 class ChatController(
     private val settingsRepo: SettingsRepository,
@@ -45,8 +45,48 @@ class ChatController(
     /** Идентификатор сессии Langflow (постоянный на запуск приложения). */
     private val session: String = "kmp-" + kotlinx.datetime.Clock.System.now().toEpochMilliseconds()
 
+    // --- диалоги (сессии) -------------------------------------------------------
+
+    private val _dialog: MutableStateFlow<String> = MutableStateFlow(initDialog())
+    val dialog: StateFlow<String> = _dialog.asStateFlow()
+
+    private fun initDialog(): String {
+        val saved = settingsRepo.settings.value.currentSession
+        if (saved.isNotEmpty() && chatRepo.sessions().any { it.id == saved }) return saved
+        val id = chatRepo.createSession()
+        settingsRepo.update { it.copy(currentSession = id) }
+        return id
+    }
+
+    fun dialogs(): List<ChatRepository.Session> = chatRepo.sessions()
+
+    fun dialogTitle(): String = chatRepo.sessionTitle(_dialog.value) ?: "Диалог"
+
+    fun switchDialog(id: String) {
+        if (id == _dialog.value) return
+        settingsRepo.update { it.copy(currentSession = id) }
+        _dialog.value = id
+        _messages.value = chatRepo.history(id).map { UiMessage(it.id, it.role, it.content, it.rating) }
+        slotCacheKey = ""
+    }
+
+    fun newDialog() {
+        val id = chatRepo.createSession()
+        settingsRepo.update { it.copy(currentSession = id) }
+        _dialog.value = id
+        _messages.value = emptyList()
+        slotCacheKey = ""
+    }
+
+    fun deleteDialog(id: String) {
+        chatRepo.deleteSession(id)
+        if (id == _dialog.value) newDialog()
+    }
+
+    // --- сообщения ---------------------------------------------------------------
+
     private val _messages = MutableStateFlow(
-        chatRepo.history().map { UiMessage(it.id, it.role, it.content, it.rating) }
+        chatRepo.history(_dialog.value).map { UiMessage(it.id, it.role, it.content, it.rating) }
     )
     val messages: StateFlow<List<UiMessage>> = _messages.asStateFlow()
 
@@ -96,12 +136,12 @@ class ChatController(
         val base = slots()
         val s = settingsRepo.settings.value
         if (s.contextExtractionMode < 2) return base
-        val dialog = _messages.value.takeLast(20).joinToString("\n") {
+        val dialogText = _messages.value.takeLast(20).joinToString("\n") {
             (if (it.role == Role.USER) "Клиент: " else "Модель: ") + it.content.take(500)
         }
         val prompt = "Извлеки из диалога сущности и верни ТОЛЬКО JSON вида " +
             "{\"client\":\"...\",\"company\":\"...\",\"inn\":\"...\",\"date\":\"...\",\"slx\":\"...\"}. " +
-            "Если сущности нет — пропусти ключ. Диалог:\n$dialog"
+            "Если сущности нет — пропусти ключ. Диалог:\n$dialogText"
         val sb = StringBuilder()
         val useFlow = s.extractionTarget == 1 || (s.extractionTarget == 2 && s.llmMode == "flow")
         runCatching {
@@ -132,7 +172,12 @@ class ChatController(
         val trimmed = text.trim()
         if (trimmed.isEmpty() || _streaming.value) return
         _error.value = null
-        val userId = chatRepo.insertAndId(Role.USER, trimmed)
+        val sid = _dialog.value
+        val userId = chatRepo.insertAndId(sid, Role.USER, trimmed)
+        // Заголовок диалога — первый вопрос (как в бою).
+        if (_messages.value.none { it.role == Role.USER }) {
+            chatRepo.renameSession(sid, trimmed.take(48))
+        }
         _messages.update { it + UiMessage(userId, Role.USER, trimmed) }
         job = scope.launch {
             _streaming.value = true
@@ -142,7 +187,7 @@ class ChatController(
             val mode = target ?: s.llmMode
             var msgs = buildList {
                 add(ChatMessage(Role.SYSTEM, s.systemPrompt))
-                chatRepo.history().forEach { add(ChatMessage(it.role, it.content)) }
+                chatRepo.history(sid).forEach { add(ChatMessage(it.role, it.content)) }
             }
             if (mode == "flow") {
                 // ИФТ: один запрос в Langflow flow, без tool-цикла и стрима.
@@ -191,12 +236,27 @@ class ChatController(
             val answer = _streamingText.value
             ttsHooks?.onStreamEnd()
             if (answer.isNotEmpty()) {
-                val assistantId = chatRepo.insertAndId(Role.ASSISTANT, answer)
+                val assistantId = chatRepo.insertAndId(sid, Role.ASSISTANT, answer)
                 _messages.update { it + UiMessage(assistantId, Role.ASSISTANT, answer) }
             }
             _streamingText.value = ""
             _streaming.value = false
         }
+    }
+
+    /** ⏹: прервать генерацию; уже набранный текст ответа сохраняется. */
+    fun stopStreaming() {
+        job?.cancel()
+        job = null
+        if (!_streaming.value) return
+        val partial = _streamingText.value
+        if (partial.isNotEmpty()) {
+            val id = chatRepo.insertAndId(_dialog.value, Role.ASSISTANT, partial)
+            _messages.update { it + UiMessage(id, Role.ASSISTANT, partial) }
+        }
+        _streamingText.value = ""
+        _streaming.value = false
+        ttsHooks?.onStreamEnd()
     }
 
     /** 👍=1 / 👎=-1; повторное нажатие на ту же оценку снимает её. */
@@ -207,24 +267,8 @@ class ChatController(
         _messages.update { list -> list.map { if (it.id == id) it.copy(rating = newValue) else it } }
     }
 
-    /** ⏹: прервать генерацию; уже набранный текст ответа сохраняется. */
-    fun stopStreaming() {
-        job?.cancel()
-        job = null
-        if (!_streaming.value) return
-        val partial = _streamingText.value
-        if (partial.isNotEmpty()) {
-            val id = chatRepo.insertAndId(Role.ASSISTANT, partial)
-            _messages.update { it + UiMessage(id, Role.ASSISTANT, partial) }
-        }
-        _streamingText.value = ""
-        _streaming.value = false
-        ttsHooks?.onStreamEnd()
-    }
-
-    fun search(query: String): List<UiMessage> =
-        if (query.isBlank()) emptyList()
-        else chatRepo.search(query.trim()).map { UiMessage(it.id, it.role, it.content, it.rating) }
+    fun search(query: String): List<ChatRepository.Hit> =
+        if (query.isBlank()) emptyList() else chatRepo.search(query.trim())
 
     fun templates(): List<Triple<Long, String, String>> =
         chatRepo.templates().map { Triple(it.first, it.second.first, it.second.second) }
@@ -237,7 +281,7 @@ class ChatController(
         _messages.value.joinToString("\n\n") { (if (it.role == Role.USER) "Я: " else "Модель: ") + it.content }
 
     fun clear() {
-        chatRepo.clear()
+        chatRepo.clear(_dialog.value)
         _messages.value = emptyList()
         _error.value = null
     }

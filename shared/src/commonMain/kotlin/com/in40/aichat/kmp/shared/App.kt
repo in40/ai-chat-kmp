@@ -4,11 +4,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -19,6 +21,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Send
@@ -27,10 +30,13 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.ThumbDown
 import androidx.compose.material.icons.filled.ThumbUp
+import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -111,6 +117,9 @@ private fun ChatScreen(
     var templatesOpen by remember { mutableStateOf(false) }
     var tplTick by remember { mutableStateOf(0) }
     var msgTarget by remember { mutableStateOf(settingsRepo.settings.value.llmMode) }
+    var dialogTick by remember { mutableStateOf(0) }
+    val dialogId by chat.dialog.collectAsState()
+    val drawerState = rememberDrawerState(DrawerValue.Closed)
     val recorder = remember { createRecorder() }
     val sttClient = remember { SttClient() }
     val scope = rememberCoroutineScope()
@@ -149,13 +158,54 @@ private fun ChatScreen(
         }
     }
 
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        drawerContent = {
+            val sessions = remember(dialogTick) { chat.dialogs() }
+            Column(Modifier.fillMaxHeight().width(300.dp).padding(12.dp)) {
+                Text("Диалоги", style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(8.dp))
+                Button(onClick = {
+                    chat.newDialog(); dialogTick++
+                    scope.launch { drawerState.close() }
+                }) { Text("+ Новый диалог") }
+                Spacer(Modifier.height(8.dp))
+                LazyColumn(Modifier.weight(1f)) {
+                    items(sessions) { s ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            TextButton(
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    chat.switchDialog(s.id); dialogTick++
+                                    scope.launch { drawerState.close() }
+                                },
+                            ) {
+                                Text(
+                                    s.title, maxLines = 1,
+                                    color = if (s.id == dialogId) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
+                            IconButton(onClick = { chat.deleteDialog(s.id); dialogTick++ },
+                                modifier = Modifier.size(32.dp)) {
+                                Icon(Icons.Filled.Delete, "Удалить", modifier = Modifier.size(16.dp))
+                            }
+                        }
+                    }
+                }
+            }
+        },
+    ) {
     Scaffold { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("AI Chat · KMP", style = MaterialTheme.typography.titleMedium)
+                IconButton(onClick = { scope.launch { drawerState.open() } }) {
+                    Icon(Icons.Filled.Menu, "Диалоги")
+                }
+                Text(chat.dialogTitle(), style = MaterialTheme.typography.titleMedium, maxLines = 1)
                 Spacer(Modifier.weight(1f))
                 val stats = remember(messages.size) { chat.ratingStats() }
                 if (stats.first + stats.second > 0) {
@@ -183,6 +233,12 @@ private fun ChatScreen(
                             Surface(
                                 shape = MaterialTheme.shapes.medium,
                                 modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                onClick = {
+                                    if (r.sessionId.isNotEmpty()) {
+                                        chat.switchDialog(r.sessionId); dialogTick++
+                                    }
+                                    searchOpen = false
+                                },
                             ) {
                                 Text(
                                     (if (r.role == Role.USER) "Я: " else "Модель: ") +
@@ -392,6 +448,7 @@ private fun ChatScreen(
                 }
             }
         }
+    }
     }
 }
 

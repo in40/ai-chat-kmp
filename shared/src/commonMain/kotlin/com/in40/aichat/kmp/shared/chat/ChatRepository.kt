@@ -4,24 +4,49 @@ import com.in40.aichat.kmp.shared.db.ChatDatabase
 import com.in40.aichat.kmp.shared.net.Role
 import kotlinx.datetime.Clock
 
-/** Персистентная история диалога (SQLDelight), включая оценку 👍/👎. */
+/** Персистентные диалоги-сессии (SQLDelight): история, оценки, поиск, заголовки. */
 class ChatRepository(private val db: ChatDatabase) {
 
     data class Stored(val id: Long, val role: Role, val content: String, val rating: Long?)
+    data class Session(val id: String, val title: String, val createdAt: Long)
 
-    fun history(): List<Stored> = db.messageQueries.all().executeAsList().map {
+    fun sessions(): List<Session> =
+        db.messageQueries.sessions().executeAsList().map { Session(it.id, it.title, it.createdAt) }
+
+    fun ensureSession(id: String) {
+        if (sessions().none { it.id == id }) {
+            db.messageQueries.addSession(id, "Новый диалог", Clock.System.now().toEpochMilliseconds())
+        }
+    }
+
+    fun createSession(): String {
+        val id = "s" + Clock.System.now().toEpochMilliseconds()
+        db.messageQueries.addSession(id, "Новый диалог", Clock.System.now().toEpochMilliseconds())
+        return id
+    }
+
+    fun renameSession(id: String, title: String) = db.messageQueries.renameSession(title, id)
+
+    fun deleteSession(id: String) = db.messageQueries.transaction {
+        db.messageQueries.delSessionMessages(id)
+        db.messageQueries.delSession(id)
+    }
+
+    fun sessionTitle(id: String): String? = sessions().firstOrNull { it.id == id }?.title
+
+    fun history(sid: String): List<Stored> = db.messageQueries.allBySession(sid).executeAsList().map {
         Stored(it.id, roleOf(it.role), it.content, it.rating)
     }
 
     /** Вставляет сообщение и возвращает его id (одна транзакция на том же соединении). */
-    fun insertAndId(role: Role, content: String): Long = db.messageQueries.transactionWithResult {
-        db.messageQueries.insert(role.wire, content, Clock.System.now().toEpochMilliseconds())
+    fun insertAndId(sid: String, role: Role, content: String): Long = db.messageQueries.transactionWithResult {
+        db.messageQueries.insert(role.wire, content, Clock.System.now().toEpochMilliseconds(), sid)
         db.messageQueries.lastId().executeAsOne()
     }
 
     fun rate(id: Long, rating: Long?) = db.messageQueries.setRating(rating, id)
 
-    /** (👍, 👎) — количество оценок в истории. */
+    /** (👍, 👎) — количество оценок по всем диалогам. */
     fun ratingStats(): Pair<Int, Int> {
         var up = 0; var down = 0
         db.messageQueries.ratingStats().executeAsList().forEach { row ->
@@ -30,9 +55,11 @@ class ChatRepository(private val db: ChatDatabase) {
         return up to down
     }
 
-    fun search(query: String): List<Stored> =
+    data class Hit(val sessionId: String, val role: Role, val content: String)
+
+    fun search(query: String): List<Hit> =
         db.messageQueries.search(query).executeAsList().map {
-            Stored(it.id, roleOf(it.role), it.content, it.rating)
+            Hit(it.sessionId ?: "", roleOf(it.role), it.content)
         }
 
     fun templates(): List<Pair<Long, Pair<String, String>>> =
@@ -42,7 +69,7 @@ class ChatRepository(private val db: ChatDatabase) {
 
     fun deleteTemplate(id: Long) = db.messageQueries.delTemplate(id)
 
-    fun clear() = db.messageQueries.clear()
+    fun clear(sid: String) = db.messageQueries.clear(sid)
 
     private fun roleOf(wire: String): Role =
         Role.entries.firstOrNull { it.wire == wire } ?: Role.USER

@@ -25,6 +25,8 @@ data class AppSettings(
     val extractionTarget: Int = 2,
     /** Максимум секунд голосовой записи (тап ⏹ раньше не прерывает). */
     val sttLimit: Int = 15,
+    /** Активный диалог (пусто → будет создан при первом запуске). */
+    val currentSession: String = "",
     /** "bench" — внешняя модель напрямую; "flow" — ИФТ Langflow. */
     val llmMode: String = "bench",
     val langflowUrl: String = SettingsDefaults.LANGFLOW_URL,
@@ -93,6 +95,8 @@ class SettingsRepository(private val store: SettingsStore) {
         store.putString(KEY_EXTRACT_MODE, settings.contextExtractionMode.toString())
         store.putString(KEY_CONTEXT_FALLBACK, if (settings.contextFallback) "1" else "0")
         store.putString(KEY_EXTRACTION_TARGET, settings.extractionTarget.toString())
+        store.putString(KEY_STT_LIMIT, settings.sttLimit.toString())
+        store.putString(KEY_CURRENT_SESSION, settings.currentSession)
         _settings.value = settings
     }
 
@@ -111,6 +115,8 @@ class SettingsRepository(private val store: SettingsStore) {
         contextExtractionMode = store.getString(KEY_EXTRACT_MODE)?.toIntOrNull() ?: 1,
         contextFallback = store.getString(KEY_CONTEXT_FALLBACK) != "0",
         extractionTarget = store.getString(KEY_EXTRACTION_TARGET)?.toIntOrNull() ?: 2,
+        sttLimit = store.getString(KEY_STT_LIMIT)?.toIntOrNull() ?: 15,
+        currentSession = store.getString(KEY_CURRENT_SESSION) ?: "",
     )
 
     private companion object {
@@ -125,5 +131,7 @@ class SettingsRepository(private val store: SettingsStore) {
         const val KEY_EXTRACT_MODE = "settings.contextExtractionMode"
         const val KEY_CONTEXT_FALLBACK = "settings.contextFallback"
         const val KEY_EXTRACTION_TARGET = "settings.extractionTarget"
+        const val KEY_STT_LIMIT = "settings.sttLimit"
+        const val KEY_CURRENT_SESSION = "settings.currentSession"
     }
 }

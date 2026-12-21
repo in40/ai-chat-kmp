@@ -1,0 +1,7 @@
+ALTER TABLE message ADD COLUMN sessionId TEXT;
+
+CREATE TABLE session(
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    createdAt INTEGER NOT NULL
+);
