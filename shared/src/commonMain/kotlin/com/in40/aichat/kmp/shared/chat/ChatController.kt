@@ -169,13 +169,11 @@ class ChatController(
         return base + llm.filterKeys { it !in base }
     }
 
-    /** Подстановка слотов в шаблон с учётом слоя D (contextFallback). */
+    /** Подстановка слотов из контекста диалога (не из настроек) с учётом слоя D. */
     fun fillTemplate(body: String): String {
         val s = settingsRepo.settings.value
-        val base = slots()
-        val sl = if ("slx" in base) base else base + ("slx" to s.epaSlx)
-        return if (s.contextFallback) ContextExtractor.fillWithFallback(body, sl)
-        else ContextExtractor.fill(body, sl)
+        return if (s.contextFallback) ContextExtractor.fillWithFallback(body, slots())
+        else ContextExtractor.fill(body, slots())
     }
 
     private var job: kotlinx.coroutines.Job? = null

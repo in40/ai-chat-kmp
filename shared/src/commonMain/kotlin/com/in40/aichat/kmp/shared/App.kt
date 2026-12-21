@@ -38,6 +38,7 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Category
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Menu
@@ -53,10 +54,12 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -103,7 +106,9 @@ import com.in40.aichat.kmp.shared.stt.createRecorder
 import com.in40.aichat.kmp.shared.tts.Tts
 import com.in40.aichat.kmp.shared.tts.createTts
 import com.in40.aichat.kmp.shared.ui.AiChatTheme
+import com.in40.aichat.kmp.shared.util.ContextExtractor
 import com.in40.aichat.kmp.shared.ui.BlueFlow
+import com.in40.aichat.kmp.shared.ui.Composer
 import com.in40.aichat.kmp.shared.ui.GreenModel
 import com.in40.aichat.kmp.shared.ui.MarkdownLite
 import com.in40.aichat.kmp.shared.ui.OrbRipples
@@ -222,7 +227,13 @@ private fun ChatScreen(
                         val s = settingsRepo.settings.value
                         withContext(Dispatchers.IO) { sttClient.transcribe(s.sttUrl, s.sttKey, wav) }
                     }.onSuccess { text ->
-                        if (text.isNotBlank()) input = (input + " " + text).trim()
+                        if (text.isNotBlank()) {
+                            if (settingsRepo.settings.value.sttAutoSend && !streaming) {
+                                chat.send(text, scope, msgTarget)
+                            } else {
+                                input = (input + " " + text).trim()
+                            }
+                        }
                     }
                     transcribing = false
                 }
@@ -234,7 +245,11 @@ private fun ChatScreen(
         drawerState = drawerState,
         drawerContent = {
             val sessions = remember(dialogTick) { chat.dialogs() }
-            Column(Modifier.fillMaxHeight().width(300.dp).padding(12.dp)) {
+            ModalDrawerSheet(
+                modifier = Modifier.width(300.dp),
+                drawerContainerColor = MaterialTheme.colorScheme.surface,
+            ) {
+            Column(Modifier.fillMaxHeight().padding(12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         "Банк ВТБ (ПАО) — ИФТ",
@@ -319,6 +334,7 @@ private fun ChatScreen(
                     }
                 }
             }
+            }
         },
     ) {
         Scaffold(
@@ -352,71 +368,28 @@ private fun ChatScreen(
                 )
             },
             bottomBar = {
-                Surface(
-                    color = MaterialTheme.colorScheme.surface,
-                    tonalElevation = 3.dp,
-                    modifier = Modifier.fillMaxWidth().navigationBarsPadding().imePadding(),
-                ) {
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
-                        OutlinedTextField(
-                            value = input,
-                            onValueChange = { input = it },
-                            modifier = Modifier.fillMaxWidth(),
-                            placeholder = {
-                                Text(when {
-                                    recording -> "Слушаю… (тап — стоп)"
-                                    transcribing -> "Распознаю…"
-                                    else -> "Спросите что угодно…"
-                                })
-                            },
-                            enabled = !transcribing,
-                            maxLines = 6,
-                            shape = MaterialTheme.shapes.extraLarge,
-                            leadingIcon = {
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy((-8).dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    IconButton(onClick = {
-                                        scope.launch { snack.showSnackbar("Вложения в порте пока недоступны") }
-                                    }) {
-                                        Icon(Icons.Filled.AttachFile, "Вложить", modifier = Modifier.size(22.dp))
-                                    }
-                                    if (recorder.available) {
-                                        IconButton(onClick = ::doMic, enabled = !streaming) {
-                                            Icon(
-                                                if (recording) Icons.Filled.Stop else Icons.Filled.Mic,
-                                                "Микрофон", modifier = Modifier.size(22.dp),
-                                                tint = if (recording) MaterialTheme.colorScheme.error
-                                                else MaterialTheme.colorScheme.onSurfaceVariant,
-                                            )
-                                        }
-                                    }
-                                }
-                            },
-                            trailingIcon = {
-                                if (streaming) {
-                                    FilledIconButton(onClick = { chat.stopStreaming() }) {
-                                        Icon(Icons.Filled.Stop, "Стоп", modifier = Modifier.size(22.dp))
-                                    }
-                                } else {
-                                    SendCircle(
-                                        bg = if (msgTarget == "model") GreenModel else BlueFlow,
-                                        enabled = sendEnabled,
-                                        onClick = ::doSend,
-                                        onLongClick = {
-                                            msgTarget = if (msgTarget == "model") "flow" else "model"
-                                        },
-                                    )
-                                }
-                            },
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                            keyboardActions = KeyboardActions(
-                                onSend = { if (!streaming && input.isNotBlank()) doSend() },
-                            ),
-                        )
-                    }
-                }
+                Composer(
+                    value = input,
+                    streaming = streaming,
+                    onValueChange = { input = it },
+                    onSend = ::doSend,
+                    onSendModel = {
+                        chat.send(input, scope, "model"); input = ""
+                    },
+                    onStop = { chat.stopStreaming() },
+                    onAttach = {
+                        scope.launch { snack.showSnackbar("Вложения в порте пока недоступны") }
+                    },
+                    onMic = ::doMic,
+                    recording = recording,
+                    sttBusy = transcribing,
+                    micAvailable = recorder.available,
+                    layout = settings.composerLayout,
+                    sendToModel = msgTarget == "model",
+                    onToggleTarget = {
+                        msgTarget = if (msgTarget == "model") "flow" else "model"
+                    },
+                )
             },
         ) { inner ->
             Box(Modifier.fillMaxSize().padding(inner)) {
@@ -502,67 +475,64 @@ private fun ChatScreen(
     }
 
     if (templatesOpen) {
-        val tpls = remember(tplTick) { chat.templates() }
+        val tpls = settingsRepo.settings.value.promptTemplates
+        var slotMap by remember { mutableStateOf(chat.slots()) }
+        var slotsBusy by remember { mutableStateOf(false) }
         LaunchedEffect(templatesOpen) {
-            if (settingsRepo.settings.value.contextExtractionMode >= 2) chat.slotsLlm()
+            if (settingsRepo.settings.value.contextExtractionMode >= 2) {
+                slotsBusy = true
+                slotMap = runCatching { chat.slotsLlm() }.getOrDefault(slotMap)
+                slotsBusy = false
+            }
         }
-        var newTitle by remember { mutableStateOf("") }
-        var newBody by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { templatesOpen = false },
             title = { Text("Сценарии") },
             text = {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    val slots = chat.slots()
-                    if (slots.isNotEmpty()) {
+                Column {
+                    if (slotMap.isNotEmpty()) {
                         Text(
-                            "Из диалога: " + slots.entries.joinToString(" · ") { "${it.key}=${it.value}" },
+                            "Из диалога: " + slotMap.entries.joinToString(" · ") { "${it.key}=${it.value}" },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.primary,
                         )
                         Spacer(Modifier.height(8.dp))
                     }
-                    tpls.forEach { (id, title, body) ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            TextButton(
-                                modifier = Modifier.weight(1f),
-                                onClick = {
-                                    input = (input + " " + chat.fillTemplate(body)).trim()
-                                    templatesOpen = false
-                                },
-                            ) { Text(title, maxLines = 1) }
-                            TextButton(onClick = { chat.deleteTemplate(id); tplTick++ }) { Text("✕") }
+                    if (slotsBusy) {
+                        Text(
+                            "Уточняем по модели…",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    // Список скроллится, если сценариев много и они не влезают.
+                    Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                        tpls.forEach { tpl ->
+                            // Подстановка слотов из диалога; неразрешённые — явной пометкой.
+                            val filled = ContextExtractor.fill(tpl, slotMap)
+                            val un = ContextExtractor.unresolvedNames(tpl, slotMap)
+                            val shown = if (un.isNotEmpty())
+                                filled + "\n\n(неизвестное определи из контекста диалога: " +
+                                    un.joinToString(", ") { "{$it}" } + ")"
+                            else filled
+                            Text(
+                                text = shown,
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable {
+                                        input = shown
+                                        templatesOpen = false
+                                    }
+                                    .padding(vertical = 8.dp, horizontal = 4.dp),
+                            )
                         }
                     }
-                    OutlinedTextField(newTitle, { newTitle = it },
-                        label = { Text("Заголовок") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(newBody, { newBody = it },
-                        label = { Text("Текст шаблона") }, modifier = Modifier.fillMaxWidth())
-                    Button(onClick = {
-                        if (newBody.isNotBlank()) {
-                            chat.addTemplate(newTitle.ifBlank { "шаблон" }, newBody)
-                            newTitle = ""; newBody = ""; tplTick++
-                        }
-                    }) { Text("Добавить") }
                 }
             },
             confirmButton = { TextButton(onClick = { templatesOpen = false }) { Text("Закрыть") } },
         )
-    }
-}
-
-/** Круг отправки 48dp: цвет = адресат; долгий тап переключает цель. */
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun SendCircle(bg: Color, enabled: Boolean, onClick: () -> Unit, onLongClick: () -> Unit) {
-    Box(
-        modifier = Modifier
-            .size(48.dp)
-            .background(bg, CircleShape)
-            .combinedClickable(enabled = enabled, onClick = onClick, onLongClick = onLongClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(Icons.AutoMirrored.Filled.Send, "Отправить", tint = Color.White, modifier = Modifier.size(22.dp))
     }
 }
 
@@ -839,6 +809,46 @@ private fun SettingsScreen(settingsRepo: SettingsRepository, onBack: () -> Unit)
             switchRow("Кольца вместо точек", saved.statusRings) { v -> upd { it.copy(statusRings = v) } }
             switchRow("Зелёная кнопка по умолчанию", saved.defaultSendToModel) { v -> upd { it.copy(defaultSendToModel = v) } }
             switchRow("Вопрос к верху", saved.pinQuestion) { v -> upd { it.copy(pinQuestion = v) } }
+            Text("Поле ввода", style = MaterialTheme.typography.titleSmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(saved.composerLayout == "classic", { upd { it.copy(composerLayout = "classic") } },
+                    { Text("В одну строку") })
+                FilterChip(saved.composerLayout == "rows", { upd { it.copy(composerLayout = "rows") } },
+                    { Text("В две строки") })
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(saved.composerLayout == "longpress", { upd { it.copy(composerLayout = "longpress") } },
+                    { Text("Долгое нажатие") })
+                FilterChip(saved.composerLayout == "chip_top", { upd { it.copy(composerLayout = "chip_top") } },
+                    { Text("Пилюля") })
+            }
+            switchRow("Голос — сразу отправлять", saved.sttAutoSend) { v -> upd { it.copy(sttAutoSend = v) } }
+
+            Text("Сценарии (шаблоны запросов)", style = MaterialTheme.typography.titleSmall)
+            saved.promptTemplates.forEachIndexed { i, tpl ->
+                Row(
+                    Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(tpl, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                    IconButton(onClick = {
+                        upd { it.copy(promptTemplates = it.promptTemplates.filterIndexed { j, _ -> j != i }) }
+                    }) { Icon(Icons.Filled.Close, "Удалить", modifier = Modifier.size(18.dp)) }
+                }
+            }
+            var newTpl by remember { mutableStateOf("") }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    newTpl, { newTpl = it }, label = { Text("Новый сценарий") },
+                    modifier = Modifier.weight(1f),
+                )
+                IconButton(onClick = {
+                    if (newTpl.isNotBlank()) {
+                        upd { it.copy(promptTemplates = it.promptTemplates + newTpl.trim()) }
+                        newTpl = ""
+                    }
+                }) { Icon(Icons.Filled.Add, "Добавить") }
+            }
 
             Text("Сценарии", style = MaterialTheme.typography.titleSmall)
             pick("Слоты:", listOf(

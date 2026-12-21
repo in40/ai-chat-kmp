@@ -34,6 +34,12 @@ data class AppSettings(
     val statusRings: Boolean = false,
     /** «Вопрос к верху» при отправке (режимы прокрутки 2–4). */
     val pinQuestion: Boolean = false,
+    /** Компоновка поля ввода: rows | classic | longpress | chip_top | chip_inside. */
+    val composerLayout: String = "chip_top",
+    /** Распознанный голос сразу отправлять, не вставляя в поле. */
+    val sttAutoSend: Boolean = false,
+    /** Библиотека сценариев-шаблонов (редактируется в настройках). */
+    val promptTemplates: List<String> = SettingsDefaults.DEFAULT_PROMPT_TEMPLATES,
     /** "bench" — внешняя модель напрямую; "flow" — ИФТ Langflow. */
     val llmMode: String = "bench",
     val sttUrl: String = SettingsDefaults.STT_URL,
@@ -67,7 +73,7 @@ object SettingsDefaults {
     const val EPA_BASE = "https://epa-ig-if-lb.test.vtb.ru"
     const val EPA_TOKEN_BASE = "https://chcp-authorization-service.chcp-if.test.vtb.ru"
     const val EPA_API = "https://iftykc-gw-fapi-main-lb.test.vtb.ru/ui-api-web/kib/spcp/reports-mobile/v1/client-info"
-    const val EPA_SEARCH = "https://cbp-if.test.vtb.ru/ui-api-web/kib/chcp/search/v1/ss/match-all"
+    const val EPA_SEARCH = "https://chcp-search-service.chcp-if.test.vtb.ru/ss/match-all?searchText={q}&page=0&size=20&cutIds=1"
     const val EPA_SLX = "Q6UJ9A90ZXSH"
     const val LANGFLOW_URL = "https://langflow2.sorokinonline.com"
     const val LANGFLOW_KEY = "sk-q1y_ww4OUICwc-laBKuTbwlTUJuYrxgw888qgclAr08"
@@ -135,6 +141,9 @@ class SettingsRepository(private val store: SettingsStore) {
             "settings.orbSpeed" to settings.orbSpeed.toString(),
             "settings.statusRings" to b(settings.statusRings),
             "settings.pinQuestion" to b(settings.pinQuestion),
+            "settings.composerLayout" to settings.composerLayout,
+            "settings.sttAutoSend" to b(settings.sttAutoSend),
+            "settings.promptTemplates" to settings.promptTemplates.joinToString("\n"),
             "settings.llmMode" to settings.llmMode,
             "settings.sttUrl" to settings.sttUrl,
             "settings.sttKey" to settings.sttKey,
@@ -195,6 +204,11 @@ class SettingsRepository(private val store: SettingsStore) {
             orbSpeed = f("settings.orbSpeed", 1f),
             statusRings = bl("settings.statusRings", false),
             pinQuestion = bl("settings.pinQuestion", false),
+            composerLayout = s("settings.composerLayout", "chip_top"),
+            sttAutoSend = bl("settings.sttAutoSend", false),
+            promptTemplates = store.getString("settings.promptTemplates")
+                ?.split('\n')?.filter { it.isNotBlank() }
+                ?: SettingsDefaults.DEFAULT_PROMPT_TEMPLATES,
             llmMode = s("settings.llmMode", "bench"),
             sttUrl = s("settings.sttUrl", SettingsDefaults.STT_URL),
             sttKey = s("settings.sttKey", SettingsDefaults.STT_KEY),
