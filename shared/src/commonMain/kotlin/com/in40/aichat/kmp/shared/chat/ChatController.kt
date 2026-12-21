@@ -320,6 +320,53 @@ class ChatController(
         _messages.update { list -> list.map { if (it.id == id) it.copy(rating = newValue) else it } }
     }
 
+    /** Удалить сообщение (как боевой Delete в пиктограммах). */
+    fun deleteMessage(message: UiMessage) {
+        val id = message.id ?: return
+        chatRepo.deleteMessage(id)
+        _messages.update { list -> list.filterNot { it.id == id } }
+    }
+
+    /** ✎ Переслать: удалить свой вопрос и вернуть текст в поле (редактирование). */
+    fun editResendText(message: UiMessage): String? {
+        val id = message.id ?: return null
+        chatRepo.deleteMessage(id)
+        _messages.update { list -> list.filterNot { it.id == id } }
+        return message.content
+    }
+
+    /** ⟳ Перегенерировать ответ: стереть всё от предыдущего вопроса и отправить его снова. */
+    fun retryFrom(message: UiMessage, scope: CoroutineScope) {
+        val id = message.id ?: return
+        val idx = _messages.value.indexOfFirst { it.id == id }
+        if (idx < 0) return
+        val qIdx = _messages.value.take(idx).lastIndexOfFirst { it.role == Role.USER }
+        if (qIdx < 0) return
+        val q = _messages.value[qIdx]
+        val qid = q.id ?: return
+        chatRepo.deleteFrom(_dialog.value, qid)
+        _messages.update { it.subList(0, qIdx) }
+        send(q.content, scope)
+    }
+
+    /** ⑂ Форк: новый диалог с историей до этого сообщения включительно. */
+    fun forkFrom(message: UiMessage) {
+        val id = message.id ?: return
+        val idx = _messages.value.indexOfFirst { it.id == id }
+        if (idx < 0) return
+        val sid = chatRepo.createSession()
+        chatRepo.renameSession(sid, _messages.value.firstOrNull { it.role == Role.USER }?.content?.take(48) ?: "Форк")
+        _messages.value.take(idx + 1).forEach {
+            chatRepo.insertAndId(sid, it.role, it.content)
+        }
+        switchDialog(sid)
+    }
+
+    private fun <T> List<T>.lastIndexOfFirst(predicate: (T) -> Boolean): Int {
+        for (i in indices.reversed()) if (predicate(this[i])) return i
+        return -1
+    }
+
     fun search(query: String): List<ChatRepository.Hit> =
         if (query.isBlank()) emptyList() else chatRepo.search(query.trim())
 

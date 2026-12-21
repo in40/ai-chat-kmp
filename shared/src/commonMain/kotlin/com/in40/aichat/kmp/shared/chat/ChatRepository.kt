@@ -66,6 +66,10 @@ class ChatRepository(private val db: ChatDatabase) {
 
     fun rate(id: Long, rating: Long?) = db.messageQueries.setRating(rating, id)
 
+    fun deleteMessage(id: Long) = db.messageQueries.delMessage(id)
+
+    fun deleteFrom(sid: String, fromId: Long) = db.messageQueries.delMessagesFrom(sid, fromId)
+
     /** (👍, 👎) — количество оценок по всем диалогам. */
     fun ratingStats(): Pair<Int, Int> {
         var up = 0; var down = 0

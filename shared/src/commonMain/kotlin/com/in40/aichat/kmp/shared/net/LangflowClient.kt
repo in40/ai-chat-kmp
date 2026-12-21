@@ -27,9 +27,9 @@ class LangflowClient(private val http: HttpClient = OpenAiClient.defaultClient()
         val url = "${baseUrl.trimEnd('/')}/api/v1/run/$flowId"
         val body = buildJsonObject {
             put("input_value", input)
-            put("session", session)
-            put("input_type", "chat")
-            put("output_type", "chat")
+            put("output_type", "text")
+            put("stream", false)
+            if (session.isNotBlank()) put("session", session)
         }
         val client = if (isPinHost(url)) OpenAiClient.pinnedClient() else http
         val resp = client.post(url) {

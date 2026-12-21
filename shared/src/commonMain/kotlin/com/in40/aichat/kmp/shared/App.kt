@@ -40,6 +40,12 @@ import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.CallSplit
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.outlined.ThumbDown
+import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Mic
@@ -419,6 +425,10 @@ private fun ChatScreen(
                                     }
                                 },
                                 onRate = { chat.rate(msg, it) },
+                                onEdit = { chat.editResendText(msg)?.let { input = it } },
+                                onDelete = { chat.deleteMessage(msg) },
+                                onRetry = { chat.retryFrom(msg, scope) },
+                                onFork = { chat.forkFrom(msg); dialogTick++ },
                             )
                         }
                         if (streamingText.isNotEmpty()) {
@@ -596,6 +606,10 @@ private fun MessageRow(
     speaking: Boolean,
     onToggleSpeak: () -> Unit,
     onRate: (Long) -> Unit,
+    onEdit: () -> Unit = {},
+    onDelete: () -> Unit = {},
+    onRetry: () -> Unit = {},
+    onFork: () -> Unit = {},
 ) {
     val isUser = message.role == Role.USER
     val clipboard = LocalClipboardManager.current
@@ -620,31 +634,45 @@ private fun MessageRow(
                 else Text(MarkdownLite.render(message.content), style = MaterialTheme.typography.bodyLarge)
             }
         }
-        if (!isUser && message.id != null) {
-            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                ActionIcon(Icons.Filled.ContentCopy, "Копировать",
-                    MaterialTheme.colorScheme.outline) {
-                    clipboard.setText(AnnotatedString(message.content))
+        if (message.id != null) {
+            val tint = MaterialTheme.colorScheme.outline
+            if (isUser) {
+                // Боевой набор под вопросом: ✎ переслать, копировать, удалить.
+                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    ActionIcon(Icons.Filled.Edit, "Редактировать и отправить", tint, onEdit)
+                    ActionIcon(Icons.Filled.ContentCopy, "Копировать", tint) {
+                        clipboard.setText(AnnotatedString(message.content))
+                    }
+                    ActionIcon(Icons.Filled.DeleteOutline, "Удалить", tint, onDelete)
                 }
-                if (ttsAvailable) {
+            } else {
+                // Под ответом: копировать, ⟳ перегенерировать, озвучка, 👍/👎, ⑂ форк, удалить.
+                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    ActionIcon(Icons.Filled.ContentCopy, "Копировать", tint) {
+                        clipboard.setText(AnnotatedString(message.content))
+                    }
+                    ActionIcon(Icons.Filled.Refresh, "Перегенерировать", tint, onRetry)
+                    if (ttsAvailable) {
+                        ActionIcon(
+                            if (speaking) Icons.Filled.Stop else Icons.Filled.VolumeUp,
+                            "Озвучить",
+                            if (speaking) MaterialTheme.colorScheme.primary else tint,
+                            onToggleSpeak,
+                        )
+                    }
                     ActionIcon(
-                        if (speaking) Icons.Filled.Stop else Icons.Filled.VolumeUp,
-                        "Озвучить",
-                        if (speaking) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.outline,
-                        onToggleSpeak,
-                    )
+                        if (message.rating == 1L) Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp,
+                        "Полезно",
+                        if (message.rating == 1L) MaterialTheme.colorScheme.primary else tint,
+                    ) { onRate(1) }
+                    ActionIcon(
+                        if (message.rating == -1L) Icons.Filled.ThumbDown else Icons.Outlined.ThumbDown,
+                        "Не полезно",
+                        if (message.rating == -1L) MaterialTheme.colorScheme.error else tint,
+                    ) { onRate(-1) }
+                    ActionIcon(Icons.Filled.CallSplit, "Продолжить в новом диалоге", tint, onFork)
+                    ActionIcon(Icons.Filled.DeleteOutline, "Удалить", tint, onDelete)
                 }
-                ActionIcon(
-                    Icons.Filled.ThumbUp, "Полезно",
-                    if (message.rating == 1L) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.outline,
-                ) { onRate(1) }
-                ActionIcon(
-                    Icons.Filled.ThumbDown, "Не полезно",
-                    if (message.rating == -1L) MaterialTheme.colorScheme.error
-                    else MaterialTheme.colorScheme.outline,
-                ) { onRate(-1) }
             }
         }
     }

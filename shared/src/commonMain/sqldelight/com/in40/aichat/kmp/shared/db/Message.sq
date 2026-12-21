@@ -66,3 +66,9 @@ INSERT INTO template(title, body) VALUES (:title, :body);
 
 delTemplate:
 DELETE FROM template WHERE id = :id;
+
+delMessage:
+DELETE FROM message WHERE id = :id;
+
+delMessagesFrom:
+DELETE FROM message WHERE sessionId = :sid AND id >= :fromId;

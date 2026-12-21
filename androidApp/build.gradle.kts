@@ -7,13 +7,19 @@ plugins {
 android {
     namespace = "com.in40.aichat.kmp"
     compileSdk = libs.versions.compileSdk.get().toInt()
+    buildFeatures { buildConfig = true }
+    // Номер сборки («Сборка: <sha> <дата>» вверху настроек, он же в ссылке ?v=).
+    // Сборочная машина — не git, поэтому штамп кладёт в BUILD_STAMP тот, кто тарит исходники.
+    val stamp = rootProject.file("BUILD_STAMP").takeIf { it.exists() }?.readText()?.trim().orEmpty()
+        .ifBlank { "dev" }
     defaultConfig {
+        buildConfigField("String", "BUILD_STAMP", "\"$stamp\"")
         // -PcontainerId=true → боевой id (доступ к MAM/WorksPad), иначе демо-id.
         applicationId = if (project.findProperty("containerId") == "true") "com.in40.aichat" else "com.in40.aichat.kmp"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = 2
-        versionName = "0.2-kmp"
+        versionCode = 3
+        versionName = "0.3-kmp"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
