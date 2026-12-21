@@ -886,8 +886,15 @@ private fun SettingsScreen(
             val (code, body) = block(epa())
             "HTTP $code: ${body.take(500)}"
         }.getOrElse { "Ошибка: ${it.message ?: it.javaClass.simpleName}" }
-    fun cardUrl(s: AppSettings) =
-        if (s.epaApi.contains("slxid")) s.epaApi else "${'$'}{s.epaApi}?slxid=${'$'}{s.epaSlx}&vtb_orgid=0"
+    fun cardUrl(s: AppSettings): String {
+        val t = s.epaApi
+        return when {
+            t.contains("{id}") -> t.replace("{id}", s.epaSlx)
+            Regex("([?&]slxid=)[^&]*").containsMatchIn(t) ->
+                Regex("([?&]slxid=)[^&]*").replace(t) { it.groupValues[1] + s.epaSlx }
+            else -> "$t?slxid=${'$'}{s.epaSlx}&vtb_orgid=0"
+        }
+    }
     @Composable
     fun field(label: String, value: String, lines: Int = 1, onChange: (String) -> Unit) {
         OutlinedTextField(

@@ -29,15 +29,23 @@ class ToolDispatcher(
 
     private suspend fun epaClientInfo(argumentsJson: String): String {
         val slx = arg(argumentsJson, "slxId") ?: defaultSlx
-        val (code, text) = epa.callApi("$epaApi?slxid=$slx&vtb_orgid=0")
+        val (code, text) = epa.callApi(cardUrl(epaApi, slx))
         return if (code in 200..299) text else "EPA HTTP $code: ${text.take(200)}"
     }
 
     private suspend fun epaSearch(argumentsJson: String): String {
         val q = arg(argumentsJson, "searchText") ?: return "epa_search: пустой запрос"
         // Боевой контракт: шаблон {q} + Bearer Jwt (греем карточкой клиента).
-        val (code, text) = epa.companySearch(epaSearchUrl, q, warmUrl = "$epaApi?slxid=$defaultSlx&vtb_orgid=0")
+        val (code, text) = epa.companySearch(epaSearchUrl, q, warmUrl = cardUrl(epaApi, defaultSlx))
         return if (code in 200..299) text else "EPA HTTP $code: ${text.take(200)}"
+    }
+
+    /** Боевая подстановка: шаблон {id} в приоритете, иначе значение параметра slxid=. */
+    private fun cardUrl(template: String, slx: String): String = when {
+        template.contains("{id}") -> template.replace("{id}", slx)
+        Regex("([?&]slxid=)[^&]*").containsMatchIn(template) ->
+            Regex("([?&]slxid=)[^&]*").replace(template) { it.groupValues[1] + slx }
+        else -> "$template?slxid=$slx&vtb_orgid=0"
     }
 
     private fun arg(jsonStr: String, key: String): String? =

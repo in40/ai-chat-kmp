@@ -60,8 +60,8 @@ data class AppSettings(
     val epaApi: String = SettingsDefaults.EPA_API,
     val epaSearch: String = SettingsDefaults.EPA_SEARCH,
     val epaSlx: String = SettingsDefaults.EPA_SLX,
-    val epaClientId: String = "",
-    val epaClientSecret: String = "",
+    val epaClientId: String = SettingsDefaults.EPA_CLIENT_ID,
+    val epaClientSecret: String = SettingsDefaults.EPA_CLIENT_SECRET,
     /** Активный диалог (пусто → будет создан при первом запуске). */
     val currentSession: String = "",
 )
@@ -76,9 +76,11 @@ object SettingsDefaults {
     const val MCP_KEY = "sk-live-a1b2c3d4e5f6"
     const val EPA_BASE = "https://epa-ig-if-lb.test.vtb.ru"
     const val EPA_TOKEN_BASE = "https://chcp-authorization-service.chcp-if.test.vtb.ru"
-    const val EPA_API = "https://iftykc-gw-fapi-main-lb.test.vtb.ru/ui-api-web/kib/spcp/reports-mobile/v1/client-info"
+    const val EPA_API = "https://iftykc-gw-fapi-main-lb.test.vtb.ru/ui-api-web/kib/spcp/reports-mobile/v1/client-info?slxid={id}&vtb_orgid=0"
     const val EPA_SEARCH = "https://chcp-search-service.chcp-if.test.vtb.ru/ss/match-all?searchText={q}&page=0&size=20&cutIds=1"
     const val EPA_SLX = "Q6UJ9A90ZXSH"
+    const val EPA_CLIENT_ID = "tuz_if_pcacib_gnai@app.b2c.vtb.ru"
+    const val EPA_CLIENT_SECRET = "AM4#6LRccsMnvefCZjh2IOjg!vm2wki@sKpwz9SXA9Be4JIZ7CEAXvt#leY0xgqx"
     const val LANGFLOW_URL = "https://langflow2.sorokinonline.com"
     const val LANGFLOW_KEY = "sk-q1y_ww4OUICwc-laBKuTbwlTUJuYrxgw888qgclAr08"
     const val LANGFLOW_FLOW_ID = "756454a0-d5c6-4473-a675-584c34e44d9f"
@@ -234,8 +236,8 @@ class SettingsRepository(private val store: SettingsStore) {
             epaApi = s("settings.epaApi", SettingsDefaults.EPA_API),
             epaSearch = s("settings.epaSearch", SettingsDefaults.EPA_SEARCH),
             epaSlx = s("settings.epaSlx", SettingsDefaults.EPA_SLX),
-            epaClientId = s("settings.epaClientId", ""),
-            epaClientSecret = s("settings.epaClientSecret", ""),
+            epaClientId = s("settings.epaClientId", SettingsDefaults.EPA_CLIENT_ID),
+            epaClientSecret = s("settings.epaClientSecret", SettingsDefaults.EPA_CLIENT_SECRET),
             currentSession = s("settings.currentSession", ""),
         )
     }
