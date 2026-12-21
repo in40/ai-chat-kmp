@@ -89,14 +89,20 @@ class OpenAiClient(private val http: HttpClient = defaultClient()) {
                 }
                 val channel = resp.bodyAsChannel()
                 val raw = StringBuilder()
+                val tail = StringBuilder()
+                var rawTotal = 0
+                var endedBy = "EOF (соединение закрыто)"
                 var gotContent = false
                 while (true) {
                     val line = channel.readUTF8Line() ?: break
-                    if (raw.length < 6000) raw.append(line).append('\n')
+                    rawTotal += line.length + 1
+                    if (raw.length < 3000) raw.append(line).append('\n')
+                    tail.append(line).append('\n')
+                    if (tail.length > 4000) tail.deleteRange(0, tail.length - 2000)
                     if (!line.startsWith("data:")) continue
                     val payload = line.removePrefix("data:").trim()
                     if (payload.isEmpty()) continue
-                    if (payload == "[DONE]") break
+                    if (payload == "[DONE]") { endedBy = "[DONE] (поток завершён сервером)"; break }
                     val delta = runCatching {
                         Json.parseToJsonElement(payload).jsonObject
                             .optJsonArray("choices")?.firstOrNull()?.jsonObject
@@ -119,9 +125,11 @@ class OpenAiClient(private val http: HttpClient = defaultClient()) {
                         emit(ChatEvent.ToolCallReady(ToolCall(a.id.ifEmpty { "call_${a.hashCode()}" }, a.name, a.args.toString())))
                     }
                 }
-                // Отладка: парсер не извлёк ничего — показываем сырое тело ответа целиком.
+                // Отладка: парсер не извлёк ничего — начало и конец сырого тела + причина завершения.
                 if (!gotContent && acc.values.none { it.name.isNotEmpty() }) {
-                    emit(ChatEvent.Content("RAW RESPONSE:\n```\n" + raw.toString().take(6000) + "\n```"))
+                    emit(ChatEvent.Content(
+                        "RAW ($rawTotal байт, $endedBy)\nНАЧАЛО:\n```\n$raw\n```\nКОНЕЦ:\n```\n$tail\n```",
+                    ))
                 }
                 emit(ChatEvent.Done)
             }
