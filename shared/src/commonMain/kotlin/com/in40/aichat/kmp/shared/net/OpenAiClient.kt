@@ -93,6 +93,9 @@ class OpenAiClient(private val http: HttpClient = defaultClient()) {
                 var rawTotal = 0
                 var endedBy = "EOF (соединение закрыто)"
                 var gotContent = false
+                var nData = 0
+                var nParsed = 0
+                var nContent = 0
                 while (true) {
                     val line = channel.readUTF8Line() ?: break
                     rawTotal += line.length + 1
@@ -100,6 +103,7 @@ class OpenAiClient(private val http: HttpClient = defaultClient()) {
                     tail.append(line).append('\n')
                     if (tail.length > 4000) tail.deleteRange(0, tail.length - 2000)
                     if (!line.startsWith("data:")) continue
+                    nData++
                     val payload = line.removePrefix("data:").trim()
                     if (payload.isEmpty()) continue
                     if (payload == "[DONE]") { endedBy = "[DONE] (поток завершён сервером)"; break }
@@ -107,7 +111,8 @@ class OpenAiClient(private val http: HttpClient = defaultClient()) {
                         Json.parseToJsonElement(payload).jsonObject
                             .optJsonArray("choices")?.firstOrNull()?.jsonObject
                     }.getOrNull() ?: continue
-                    delta.optJsonString("content")?.let { gotContent = true; emit(ChatEvent.Content(it)) }
+                    nParsed++
+                    delta.optJsonString("content")?.let { nContent++; gotContent = true; emit(ChatEvent.Content(it)) }
                     delta.optJsonString("reasoning_content")?.let { emit(ChatEvent.Reasoning(it)) }
                     delta.optJsonArray("tool_calls")?.forEach { el ->
                         val obj = el.jsonObject
@@ -128,7 +133,7 @@ class OpenAiClient(private val http: HttpClient = defaultClient()) {
                 // Отладка: парсер не извлёк ничего — начало и конец сырого тела + причина завершения.
                 if (!gotContent && acc.values.none { it.name.isNotEmpty() }) {
                     emit(ChatEvent.Content(
-                        "RAW ($rawTotal байт, $endedBy)\nНАЧАЛО:\n```\n$raw\n```\nКОНЕЦ:\n```\n$tail\n```",
+                        "RAW ($rawTotal байт, $endedBy, data-строк=$nData, распарсилось=$nParsed, content-чанков=$nContent)\nНАЧАЛО:\n```\n$raw\n```\nКОНЕЦ:\n```\n$tail\n```",
                     ))
                 }
                 emit(ChatEvent.Done)
