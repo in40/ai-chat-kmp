@@ -212,6 +212,10 @@ private fun ChatScreen(
             listState.animateScrollToItem(messages.size)
         }
     }
+    // Ошибку видно сразу: прокручиваем к карточке с текстом ошибки.
+    LaunchedEffect(error) {
+        if (error != null) listState.animateScrollToItem(messages.size + if (streamingText.isNotEmpty()) 1 else 0)
+    }
 
     val sendEnabled = input.isNotBlank() && !streaming && !recording
     fun doSend() {
