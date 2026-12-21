@@ -13,7 +13,13 @@ import kotlinx.serialization.json.jsonPrimitive
  * Маршрутизация вызовов инструментов: epa_* — локально через EpaClient (тоннель MAM),
  * остальные — MCP.
  */
-class ToolDispatcher(private val mcp: McpToolClient, private val epa: EpaClient) {
+class ToolDispatcher(
+    private val mcp: McpToolClient,
+    private val epa: EpaClient,
+    private val epaApi: String = SettingsDefaults.EPA_API,
+    private val epaSearchUrl: String = SettingsDefaults.EPA_SEARCH,
+    private val defaultSlx: String = SettingsDefaults.EPA_SLX,
+) {
 
     suspend fun execute(name: String, argumentsJson: String): String = when (name) {
         TOOL_EPA_CLIENT -> epaClientInfo(argumentsJson)
@@ -22,14 +28,14 @@ class ToolDispatcher(private val mcp: McpToolClient, private val epa: EpaClient)
     }
 
     private suspend fun epaClientInfo(argumentsJson: String): String {
-        val slx = arg(argumentsJson, "slxId") ?: SettingsDefaults.EPA_SLX
-        val (code, text) = epa.callApi("${SettingsDefaults.EPA_API}?slxid=$slx&vtb_orgid=0")
+        val slx = arg(argumentsJson, "slxId") ?: defaultSlx
+        val (code, text) = epa.callApi("$epaApi?slxid=$slx&vtb_orgid=0")
         return if (code in 200..299) text else "EPA HTTP $code: ${text.take(200)}"
     }
 
     private suspend fun epaSearch(argumentsJson: String): String {
         val q = arg(argumentsJson, "searchText") ?: error("epa_search: нет searchText")
-        val url = "${SettingsDefaults.EPA_SEARCH}?searchText=${q.encodeURLParameter()}&page=0&size=20&cutIds=1"
+        val url = "$epaSearchUrl?searchText=${q.encodeURLParameter()}&page=0&size=20&cutIds=1"
         val (code, text) = epa.callApi(url)
         return if (code in 200..299) text else "EPA HTTP $code: ${text.take(200)}"
     }

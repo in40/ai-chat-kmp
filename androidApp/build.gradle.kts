@@ -12,8 +12,8 @@ android {
         applicationId = if (project.findProperty("containerId") == "true") "com.in40.aichat" else "com.in40.aichat.kmp"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = 1
-        versionName = "0.1-kmp"
+        versionCode = 2
+        versionName = "0.2-kmp"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

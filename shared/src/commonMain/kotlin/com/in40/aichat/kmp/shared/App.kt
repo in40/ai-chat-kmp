@@ -3,8 +3,12 @@ package com.in40.aichat.kmp.shared
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -31,11 +35,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Stop
@@ -53,6 +60,9 @@ import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -79,11 +89,13 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.jetbrains.compose.resources.painterResource
 import com.in40.aichat.kmp.shared.chat.ChatController
 import com.in40.aichat.kmp.shared.net.Role
+import com.in40.aichat.kmp.shared.settings.AppSettings
 import com.in40.aichat.kmp.shared.settings.SettingsRepository
 import com.in40.aichat.kmp.shared.settings.platformSettingsStore
 import com.in40.aichat.kmp.shared.stt.SttClient
@@ -95,6 +107,7 @@ import com.in40.aichat.kmp.shared.ui.BlueFlow
 import com.in40.aichat.kmp.shared.ui.GreenModel
 import com.in40.aichat.kmp.shared.ui.MarkdownLite
 import com.in40.aichat.kmp.shared.ui.OrbRipples
+import com.in40.aichat.kmp.shared.ui.TypingDots
 import com.in40.aichat.kmp.shared.ui.shareText
 import com.in40.aichat.kmp.shared.res.Res
 import com.in40.aichat.kmp.shared.res.leopard
@@ -106,8 +119,10 @@ import kotlin.math.roundToInt
 /** Общий корень UI: чат поверх общего Ktor+SQLDelight; настройки — вторым экраном. */
 @Composable
 fun App() {
-    AiChatTheme {
-        val settingsRepo = remember { SettingsRepository(platformSettingsStore()) }
+    val settingsRepo = remember { SettingsRepository(platformSettingsStore()) }
+    val saved by settingsRepo.settings.collectAsState()
+    val dark = when (saved.themeMode) { 1 -> false; 2 -> true; else -> isSystemInDarkTheme() }
+    AiChatTheme(darkTheme = dark) {
         var showSettings by remember { mutableStateOf(false) }
         if (showSettings) {
             SettingsScreen(settingsRepo) { showSettings = false }
@@ -127,6 +142,7 @@ private fun ChatScreen(
     settingsRepo: SettingsRepository,
     onOpenSettings: () -> Unit,
 ) {
+    val settings by settingsRepo.settings.collectAsState()
     val messages by chat.messages.collectAsState()
     val streamingText by chat.streamingText.collectAsState()
     val streaming by chat.streaming.collectAsState()
@@ -141,12 +157,15 @@ private fun ChatScreen(
     var tplTick by remember { mutableStateOf(0) }
     var dialogTick by remember { mutableStateOf(0) }
     var drawerSearch by remember { mutableStateOf("") }
-    var msgTarget by remember { mutableStateOf(settingsRepo.settings.value.llmMode) }
+    var msgTarget by remember {
+        mutableStateOf(if (settingsRepo.settings.value.defaultSendToModel) "model" else "flow")
+    }
     val recorder = remember { createRecorder() }
     val sttClient = remember { SttClient() }
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     val drawerState = rememberDrawerState(DrawerValue.Closed)
+    val snack = remember { SnackbarHostState() }
 
     val voice = settingsRepo.settings.value.ttsVoice
     val pin = settingsRepo.settings.value.pinQuestion
@@ -194,7 +213,7 @@ private fun ChatScreen(
             recording = true
             scope.launch {
                 val wav = withContext(Dispatchers.Default) {
-                    recorder.record(settingsRepo.settings.value.sttLimit)
+                    recorder.record(settingsRepo.settings.value.voiceMaxSeconds)
                 }
                 recording = false
                 if (wav.isNotEmpty()) {
@@ -216,19 +235,33 @@ private fun ChatScreen(
         drawerContent = {
             val sessions = remember(dialogTick) { chat.dialogs() }
             Column(Modifier.fillMaxHeight().width(300.dp).padding(12.dp)) {
-                Text("Диалоги", style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.height(8.dp))
-                Button(onClick = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "Банк ВТБ (ПАО) — ИФТ",
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconButton(onClick = { drawerSearch = " " }) {
+                        Icon(Icons.Filled.Search, "Поиск")
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
+                TextButton(onClick = {
                     chat.newDialog(); dialogTick++
                     scope.launch { drawerState.close() }
-                }) { Text("+ Новый диалог") }
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = drawerSearch, onValueChange = { drawerSearch = it },
-                    placeholder = { Text("Поиск по диалогам") }, singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(Modifier.height(8.dp))
+                }) {
+                    Icon(Icons.Filled.Add, null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Новый диалог")
+                }
+                if (drawerSearch.isNotBlank()) {
+                    OutlinedTextField(
+                        value = drawerSearch, onValueChange = { drawerSearch = it },
+                        placeholder = { Text("Поиск по диалогам") }, singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                Spacer(Modifier.height(4.dp))
                 if (drawerSearch.isNotBlank()) {
                     val hits = chat.search(drawerSearch)
                     LazyColumn(Modifier.weight(1f)) {
@@ -255,24 +288,32 @@ private fun ChatScreen(
                 } else {
                     LazyColumn(Modifier.weight(1f)) {
                         items(sessions) { s ->
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                TextButton(
-                                    modifier = Modifier.weight(1f),
-                                    onClick = {
+                            Row(
+                                modifier = Modifier.fillMaxWidth()
+                                    .clickable {
                                         chat.switchDialog(s.id); dialogTick++
                                         scope.launch { drawerState.close() }
-                                    },
-                                ) {
+                                    }
+                                    .padding(vertical = 6.dp),
+                                verticalAlignment = Alignment.Top,
+                            ) {
+                                Column(Modifier.weight(1f)) {
                                     Text(
                                         s.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                         color = if (s.id == dialogId) MaterialTheme.colorScheme.primary
                                         else MaterialTheme.colorScheme.onSurface,
+                                        style = MaterialTheme.typography.titleSmall,
+                                    )
+                                    Text(
+                                        s.preview, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
-                                IconButton(onClick = { chat.deleteDialog(s.id); dialogTick++ },
-                                    modifier = Modifier.size(32.dp)) {
-                                    Icon(Icons.Filled.Delete, "Удалить", modifier = Modifier.size(16.dp))
-                                }
+                                Text(
+                                    s.time, style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
                             }
                         }
                     }
@@ -282,6 +323,7 @@ private fun ChatScreen(
     ) {
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
+            snackbarHost = { SnackbarHost(snack) },
             topBar = {
                 TopAppBar(
                     colors = TopAppBarDefaults.topAppBarColors(
@@ -331,14 +373,24 @@ private fun ChatScreen(
                             maxLines = 6,
                             shape = MaterialTheme.shapes.extraLarge,
                             leadingIcon = {
-                                if (recorder.available) {
-                                    IconButton(onClick = ::doMic, enabled = !streaming) {
-                                        Icon(
-                                            if (recording) Icons.Filled.Stop else Icons.Filled.Mic,
-                                            "Микрофон", modifier = Modifier.size(22.dp),
-                                            tint = if (recording) MaterialTheme.colorScheme.error
-                                            else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy((-8).dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    IconButton(onClick = {
+                                        scope.launch { snack.showSnackbar("Вложения в порте пока недоступны") }
+                                    }) {
+                                        Icon(Icons.Filled.AttachFile, "Вложить", modifier = Modifier.size(22.dp))
+                                    }
+                                    if (recorder.available) {
+                                        IconButton(onClick = ::doMic, enabled = !streaming) {
+                                            Icon(
+                                                if (recording) Icons.Filled.Stop else Icons.Filled.Mic,
+                                                "Микрофон", modifier = Modifier.size(22.dp),
+                                                tint = if (recording) MaterialTheme.colorScheme.error
+                                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
                                     }
                                 }
                             },
@@ -369,7 +421,7 @@ private fun ChatScreen(
         ) { inner ->
             Box(Modifier.fillMaxSize().padding(inner)) {
                 if (messages.isEmpty() && streamingText.isEmpty()) {
-                    EmptyState(onSuggestion = { chat.send(it, scope, msgTarget) })
+                    EmptyState(orbSpeed = settings.orbSpeed, onSuggestion = { chat.send(it, scope, msgTarget) })
                 } else {
                     LazyColumn(
                         modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
@@ -426,13 +478,17 @@ private fun ChatScreen(
                         }
                     }
                 }
-                // Индикатор генерации — фиксированный оверлей (как в бою).
+                // Индикатор генерации — фиксированный оверлей (как в бою): кольца или точки.
                 if (streaming && streamingText.isEmpty()) {
                     Row(
                         Modifier.align(Alignment.BottomStart).padding(start = 16.dp, bottom = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        OrbRipples(Modifier.size(30.dp), strokePulse = true)
+                        if (settings.statusRings) {
+                            OrbRipples(Modifier.size(30.dp), strokePulse = true, speed = settings.orbSpeed)
+                        } else {
+                            TypingDots(Modifier.size(30.dp), color = MaterialTheme.colorScheme.primary)
+                        }
                         Text(
                             "Генерирую…",
                             style = MaterialTheme.typography.bodyMedium,
@@ -510,41 +566,50 @@ private fun SendCircle(bg: Color, enabled: Boolean, onClick: () -> Unit, onLongC
     }
 }
 
+/** Пустой экран: боевой — только кольца VTB-синим + подсказки (FlowRow). */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun EmptyState(onSuggestion: (String) -> Unit) {
+private fun EmptyState(orbSpeed: Float, onSuggestion: (String) -> Unit) {
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Image(
-            painter = painterResource(Res.drawable.leopard),
-            contentDescription = null,
-            modifier = Modifier.size(120.dp).clip(RoundedCornerShape(24.dp)),
+        OrbRipples(
+            color = MaterialTheme.colorScheme.primary,
+            speed = orbSpeed,
+            modifier = Modifier.size(150.dp),
         )
-        Spacer(Modifier.height(16.dp))
-        Text("AI-ассистент ВТБ", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(8.dp))
         Text(
-            "Спросите о клиентах, документах и продуктах",
+            "Спросите что-нибудь",
+            style = MaterialTheme.typography.headlineSmall,
+            modifier = Modifier.padding(top = 20.dp),
+            textAlign = TextAlign.Center,
+        )
+        Text(
+            "Ответы приходят потоком и сразу оформляются в Markdown: заголовки, списки " +
+                "и таблицы читаются с первого взгляда.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = 8.dp),
         )
-        Spacer(Modifier.height(24.dp))
-        listOf(
-            "Досье клиента {slx}",
-            "Что нового в новостях регуляторов?",
-            "Ставка ЦБ сегодня",
-        ).forEach { s ->
-            AssistChip(
-                onClick = { onSuggestion(s) },
-                label = { Text(s, style = MaterialTheme.typography.bodyMedium) },
-                colors = androidx.compose.material3.AssistChipDefaults.assistChipColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                    labelColor = MaterialTheme.colorScheme.onSurface,
-                ),
-                modifier = Modifier.padding(vertical = 4.dp),
-            )
+        FlowRow(
+            modifier = Modifier.fillMaxWidth().padding(top = 24.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            listOf(
+                "Напиши деловое письмо клиенту",
+                "Резюмируй протокол встречи",
+                "Объясни, что такое фишинг и его виды",
+                "Составь таблицу сравнения продуктов",
+            ).forEach { suggestion ->
+                AssistChip(
+                    onClick = { onSuggestion(suggestion) },
+                    label = { Text(suggestion) },
+                )
+            }
         }
     }
 }
@@ -628,13 +693,32 @@ private fun ActionIcon(
 @Composable
 private fun SettingsScreen(settingsRepo: SettingsRepository, onBack: () -> Unit) {
     val saved by settingsRepo.settings.collectAsState()
-
-    var baseUrl by remember { mutableStateOf(saved.baseUrl) }
-    var apiKey by remember { mutableStateOf(saved.apiKey) }
-    var model by remember { mutableStateOf(saved.model) }
-    var status by remember { mutableStateOf("Готово к тесту") }
-    var output by remember { mutableStateOf("") }
-    var busy by remember { mutableStateOf(false) }
+    fun upd(t: (AppSettings) -> AppSettings) = settingsRepo.update(t)
+    @Composable
+    fun field(label: String, value: String, lines: Int = 1, onChange: (String) -> Unit) {
+        OutlinedTextField(
+            value = value, onValueChange = onChange,
+            label = { Text(label) }, singleLine = lines == 1, maxLines = if (lines == 1) 1 else 8,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+    @Composable
+    fun switchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Switch(checked = checked, onCheckedChange = onChange)
+            Text(label)
+        }
+    }
+    @Composable
+    fun pick(label: String, options: List<Pair<String, () -> Unit>>) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(label)
+            options.forEach { (t, f) -> TextButton(onClick = f) { Text(t) } }
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -651,114 +735,128 @@ private fun SettingsScreen(settingsRepo: SettingsRepository, onBack: () -> Unit)
         Column(
             modifier = Modifier.fillMaxSize().padding(padding).padding(16.dp)
                 .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            Text("WorksPad MAM", style = MaterialTheme.typography.titleSmall)
+            field("Сервер", saved.mamServer) { v -> upd { s -> s.copy(mamServer = v) } }
+            field("ClientID", saved.mamClientId) { v -> upd { s -> s.copy(mamClientId = v) } }
+            field("Логин", saved.mamLogin) { v -> upd { s -> s.copy(mamLogin = v) } }
+            field("Пароль", saved.mamPassword) { v -> upd { s -> s.copy(mamPassword = v) } }
+
             Text("Модель", style = MaterialTheme.typography.titleSmall)
-            OutlinedTextField(
-                value = baseUrl, onValueChange = { baseUrl = it },
-                label = { Text("Сервер (baseUrl)") }, singleLine = true,
+            field("Сервер (baseUrl)", saved.baseUrl) { v -> upd { s -> s.copy(baseUrl = v) } }
+            field("API key", saved.apiKey) { v -> upd { s -> s.copy(apiKey = v) } }
+            field("Модель", saved.model) { v -> upd { s -> s.copy(model = v) } }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth(),
-            )
-            OutlinedTextField(
-                value = apiKey, onValueChange = { apiKey = it },
-                label = { Text("API key") }, singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            OutlinedTextField(
-                value = model, onValueChange = { model = it },
-                label = { Text("Модель") }, singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            ) {
+                Text("t=${(saved.temperature * 10).roundToInt() / 10f}")
+                Slider(
+                    value = saved.temperature.toFloat(),
+                    onValueChange = { v -> upd { it.copy(temperature = (v * 10).roundToInt() / 10.0) } },
+                    valueRange = 0f..1.5f,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            field("max_tokens", saved.maxTokens.toString()) {
+                it.toIntOrNull()?.let { n -> upd { s -> s.copy(maxTokens = n) } }
+            }
+            field("Системный промпт", saved.systemPrompt, lines = 6) { v -> upd { s -> s.copy(systemPrompt = v) } }
+
+            Text("ИФТ (Langflow)", style = MaterialTheme.typography.titleSmall)
+            field("URL", saved.langflowUrl) { v -> upd { s -> s.copy(langflowUrl = v) } }
+            field("API key", saved.langflowKey) { v -> upd { s -> s.copy(langflowKey = v) } }
+            field("Flow ID", saved.langflowFlowId) { v -> upd { s -> s.copy(langflowFlowId = v) } }
+            pick("Источник по умолчанию:", listOf(
+                (if (saved.llmMode == "bench") "Модель ✓" else "Модель") to { upd { it.copy(llmMode = "bench") } },
+                (if (saved.llmMode == "flow") "ИФТ ✓" else "ИФТ") to { upd { it.copy(llmMode = "flow") } },
+            ))
+
+            Text("EPA", style = MaterialTheme.typography.titleSmall)
+            field("EPA base", saved.epaBase) { v -> upd { s -> s.copy(epaBase = v) } }
+            field("Токен base", saved.epaTokenBase) { v -> upd { s -> s.copy(epaTokenBase = v) } }
+            field("API (карточка)", saved.epaApi) { v -> upd { s -> s.copy(epaApi = v) } }
+            field("API (поиск)", saved.epaSearch) { v -> upd { s -> s.copy(epaSearch = v) } }
+            field("slxId", saved.epaSlx) { v -> upd { s -> s.copy(epaSlx = v) } }
+
+            Text("Поиск", style = MaterialTheme.typography.titleSmall)
+            switchRow("Интернет-поиск (MCP)", saved.searchEnabled) { v -> upd { it.copy(searchEnabled = v) } }
+
             Text("Речь", style = MaterialTheme.typography.titleSmall)
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("Голос:")
-                Button(onClick = { settingsRepo.update { it.copy(ttsVoice = "irina") } }) {
-                    Text(if (saved.ttsVoice == "irina") "Ирина ✓" else "Ирина")
-                }
-                Button(onClick = { settingsRepo.update { it.copy(ttsVoice = "dmitri") } }) {
-                    Text(if (saved.ttsVoice == "dmitri") "Дмитрий ✓" else "Дмитрий")
-                }
-            }
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Switch(
-                    checked = saved.ttsAuto,
-                    onCheckedChange = { v -> settingsRepo.update { it.copy(ttsAuto = v) } },
-                )
-                Text("Читать сразу")
-            }
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Switch(
-                    checked = saved.pinQuestion,
-                    onCheckedChange = { v -> settingsRepo.update { it.copy(pinQuestion = v) } },
-                )
-                Text("Вопрос к верху")
-            }
+            pick("Голос:", listOf(
+                (if (saved.ttsVoice == "irina") "Ирина ✓" else "Ирина") to { upd { it.copy(ttsVoice = "irina") } },
+                (if (saved.ttsVoice == "dmitri") "Дмитрий ✓" else "Дмитрий") to { upd { it.copy(ttsVoice = "dmitri") } },
+            ))
+            switchRow("Читать сразу", saved.ttsAuto) { v -> upd { it.copy(ttsAuto = v) } }
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text("Темп речи")
-                androidx.compose.material3.Slider(
+                Text("Темп ${(saved.ttsSpeed * 10).roundToInt() / 10f}×")
+                Slider(
                     value = saved.ttsSpeed,
-                    onValueChange = { v -> settingsRepo.update { it.copy(ttsSpeed = (v * 10).roundToInt() / 10f) } },
+                    onValueChange = { v -> upd { it.copy(ttsSpeed = (v * 10).roundToInt() / 10f) } },
                     valueRange = 0.5f..2f,
                     modifier = Modifier.weight(1f),
                 )
-                Text("${(saved.ttsSpeed * 10).roundToInt() / 10f}×")
-            }
-            Text("Сценарии", style = MaterialTheme.typography.titleSmall)
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("Слоты:")
-                Button(onClick = { settingsRepo.update { it.copy(contextExtractionMode = 0) } }) {
-                    Text(if (saved.contextExtractionMode == 0) "Выкл ✓" else "Выкл")
-                }
-                Button(onClick = { settingsRepo.update { it.copy(contextExtractionMode = 1) } }) {
-                    Text(if (saved.contextExtractionMode == 1) "Текст ✓" else "Текст")
-                }
-                Button(onClick = { settingsRepo.update { it.copy(contextExtractionMode = 2) } }) {
-                    Text(if (saved.contextExtractionMode == 2) "+LLM ✓" else "+LLM")
-                }
             }
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth(),
             ) {
-                Switch(
-                    checked = saved.contextFallback,
-                    onCheckedChange = { v -> settingsRepo.update { it.copy(contextFallback = v) } },
+                Text("Запись ${saved.voiceMaxSeconds}с")
+                Slider(
+                    value = saved.voiceMaxSeconds.toFloat(),
+                    onValueChange = { v -> upd { it.copy(voiceMaxSeconds = v.roundToInt()) } },
+                    valueRange = 5f..120f,
+                    modifier = Modifier.weight(1f),
                 )
-                Text("«определи из контекста»")
             }
+
+            Text("Интерфейс", style = MaterialTheme.typography.titleSmall)
+            pick("Тема:", listOf(
+                (if (saved.themeMode == 0) "Системная ✓" else "Системная") to { upd { it.copy(themeMode = 0) } },
+                (if (saved.themeMode == 1) "Светлая ✓" else "Светлая") to { upd { it.copy(themeMode = 1) } },
+                (if (saved.themeMode == 2) "Тёмная ✓" else "Тёмная") to { upd { it.copy(themeMode = 2) } },
+            ))
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth(),
             ) {
-                Text("Режим:")
-                Button(onClick = { settingsRepo.update { it.copy(llmMode = "bench") } }) {
-                    Text(if (saved.llmMode == "bench") "Модель ✓" else "Модель")
-                }
-                Button(onClick = { settingsRepo.update { it.copy(llmMode = "flow") } }) {
-                    Text(if (saved.llmMode == "flow") "ИФТ flow ✓" else "ИФТ flow")
-                }
+                Text("Орбы ${(saved.orbSpeed * 10).roundToInt() / 10f}×")
+                Slider(
+                    value = saved.orbSpeed,
+                    onValueChange = { v -> upd { it.copy(orbSpeed = (v * 10).roundToInt() / 10f) } },
+                    valueRange = 0.2f..3f,
+                    modifier = Modifier.weight(1f),
+                )
             }
-            Button(onClick = {
-                settingsRepo.update { it.copy(baseUrl = baseUrl, apiKey = apiKey, model = model) }
-                status = "Сохранено"
-            }) { Text("Сохранить") }
-            Text(status, style = MaterialTheme.typography.bodySmall)
+            switchRow("Кольца вместо точек", saved.statusRings) { v -> upd { it.copy(statusRings = v) } }
+            switchRow("Зелёная кнопка по умолчанию", saved.defaultSendToModel) { v -> upd { it.copy(defaultSendToModel = v) } }
+            switchRow("Вопрос к верху", saved.pinQuestion) { v -> upd { it.copy(pinQuestion = v) } }
+
+            Text("Сценарии", style = MaterialTheme.typography.titleSmall)
+            pick("Слоты:", listOf(
+                (if (saved.contextExtractionMode == 0) "Выкл ✓" else "Выкл") to { upd { it.copy(contextExtractionMode = 0) } },
+                (if (saved.contextExtractionMode == 1) "Текст ✓" else "Текст") to { upd { it.copy(contextExtractionMode = 1) } },
+                (if (saved.contextExtractionMode == 2) "Модель ✓" else "Модель") to { upd { it.copy(contextExtractionMode = 2) } },
+                (if (saved.contextExtractionMode == 3) "Т+М ✓" else "Т+М") to { upd { it.copy(contextExtractionMode = 3) } },
+            ))
+            switchRow("«определи из контекста»", saved.contextFallback) { v -> upd { it.copy(contextFallback = v) } }
+            pick("Уточнять чем:", listOf(
+                (if (saved.extractionTarget == 0) "Модель ✓" else "Модель") to { upd { it.copy(extractionTarget = 0) } },
+                (if (saved.extractionTarget == 1) "ИФТ ✓" else "ИФТ") to { upd { it.copy(extractionTarget = 1) } },
+                (if (saved.extractionTarget == 2) "Активная ✓" else "Активная") to { upd { it.copy(extractionTarget = 2) } },
+            ))
+            field("Таймаут экстракции, с", saved.extractionTimeoutSec.toString()) {
+                it.toIntOrNull()?.let { n -> upd { s -> s.copy(extractionTimeoutSec = n) } }
+            }
+            TextButton(onClick = onBack) { Text("Готово") }
         }
     }
 }

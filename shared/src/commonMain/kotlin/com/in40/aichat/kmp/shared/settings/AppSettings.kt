@@ -4,35 +4,56 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-/** Настройки подключения к внешней модели (дефолты запечены, как в Android-приложении). */
+/** Настройки (дефолты запечены, как в Android-приложении). */
 data class AppSettings(
     val baseUrl: String,
     val apiKey: String,
     val model: String,
+    val temperature: Double = 0.7,
+    val maxTokens: Int = 1024,
+    val systemPrompt: String = SettingsDefaults.SYSTEM_PROMPT,
+    /** 0 — системная, 1 — светлая, 2 — тёмная. */
+    val themeMode: Int = 0,
+    val searchEnabled: Boolean = true,
+    /** 0 — выкл, 1 — regex, 2 — только модель, 3 — regex + дозаполнение моделью. */
+    val contextExtractionMode: Int = 1,
+    /** Неразрешённые плейсхолдеры → «определи из контекста» (слой D). */
+    val contextFallback: Boolean = true,
+    /** Чем уточнять слоты: 0 — внешняя модель, 1 — флоу ИФТ, 2 — активная в сессии. */
+    val extractionTarget: Int = 2,
+    val extractionTimeoutSec: Int = 120,
+    /** Потолок голосовой записи в секундах (лимит STT-эндпоинта). */
+    val voiceMaxSeconds: Int = 60,
+    /** Кнопка отправки по умолчанию: false — синяя (ИФТ-флоу), true — зелёная (модель). */
+    val defaultSendToModel: Boolean = false,
+    val ttsVoice: String = "irina",
+    val ttsAuto: Boolean = true,
+    val ttsSpeed: Float = 1f,
+    val orbSpeed: Float = 1f,
+    /** true — кольца статуса вместо точек. */
+    val statusRings: Boolean = false,
+    /** «Вопрос к верху» при отправке (режимы прокрутки 2–4). */
+    val pinQuestion: Boolean = false,
+    /** "bench" — внешняя модель напрямую; "flow" — ИФТ Langflow. */
+    val llmMode: String = "bench",
     val sttUrl: String = SettingsDefaults.STT_URL,
     val sttKey: String = SettingsDefaults.STT_KEY,
     val mcpUrl: String = SettingsDefaults.MCP_URL,
     val mcpKey: String = SettingsDefaults.MCP_KEY,
-    val ttsVoice: String = "irina",
-    val ttsAuto: Boolean = false,
-    val ttsSpeed: Float = 1f,
-    val pinQuestion: Boolean = false,
-    /** 0 — выкл, 1 — regex (слой A), 2 — regex + LLM (слой B). */
-    val contextExtractionMode: Int = 1,
-    /** Неразрешённые плейсхолдеры → «определи из контекста» (слой D). */
-    val contextFallback: Boolean = true,
-    /** Цель LLM-экстракции: 0 — внешняя модель, 1 — ИФТ, 2 — активный режим. */
-    val extractionTarget: Int = 2,
-    /** Максимум секунд голосовой записи (тап ⏹ раньше не прерывает). */
-    val sttLimit: Int = 15,
-    /** Активный диалог (пусто → будет создан при первом запуске). */
-    val currentSession: String = "",
-    /** "bench" — внешняя модель напрямую; "flow" — ИФТ Langflow. */
-    val llmMode: String = "bench",
     val langflowUrl: String = SettingsDefaults.LANGFLOW_URL,
     val langflowKey: String = SettingsDefaults.LANGFLOW_KEY,
     val langflowFlowId: String = SettingsDefaults.LANGFLOW_FLOW_ID,
-    val systemPrompt: String = SettingsDefaults.SYSTEM_PROMPT,
+    val mamServer: String = SettingsDefaults.MAM_SERVER,
+    val mamClientId: String = SettingsDefaults.MAM_CLIENT_ID,
+    val mamLogin: String = SettingsDefaults.MAM_LOGIN,
+    val mamPassword: String = SettingsDefaults.MAM_PASSWORD,
+    val epaBase: String = SettingsDefaults.EPA_BASE,
+    val epaTokenBase: String = SettingsDefaults.EPA_TOKEN_BASE,
+    val epaApi: String = SettingsDefaults.EPA_API,
+    val epaSearch: String = SettingsDefaults.EPA_SEARCH,
+    val epaSlx: String = SettingsDefaults.EPA_SLX,
+    /** Активный диалог (пусто → будет создан при первом запуске). */
+    val currentSession: String = "",
 )
 
 object SettingsDefaults {
@@ -55,6 +76,15 @@ object SettingsDefaults {
     const val MAM_LOGIN = "vtb70169393"
     const val MAM_PASSWORD = "@l3ksAndr20141115"
     const val MAM_CLIENT_ID = "pcb.host.app.ios.mamsdk"
+
+    /** Боевые сценарии по умолчанию (DEFAULT_PROMPT_TEMPLATES). */
+    val DEFAULT_PROMPT_TEMPLATES: List<String> = listOf(
+        "Составь досье клиента {slx}: карточка, продукты, выручка, менеджер и что предложить",
+        "Подготовь коммерческое предложение для клиента {slx}",
+        "Краткое резюме этой встречи и список действий",
+        "Напиши письмо-напоминание клиенту {slx} о встрече",
+    )
+
     val SYSTEM_PROMPT: String = buildString {
         appendLine("Ты — помощник клиентского менеджера.")
         appendLine("Ты работаешь с клиентами и документами. Помогаешь:")
@@ -72,7 +102,7 @@ object SettingsDefaults {
         appendLine("- Ответы длиннее 5 строк структурируй: заголовки ##/###, списки, таблицы где уместно.")
         appendLine("- Любой код — только в fenced-блоках с тегом языка.")
         appendLine("- Короткие ответы (1–2 предложения) — без заголовков и вступлений.")
-        appendLine("- Не пересказывай вопрос и не извиняйся в начале.")
+        appendLine("- Не пересказай вопрос и не извиняйся в начале.")
         append("- Если ответ — инструкция, нумерованные шаги; если сравнение — таблица.")
     }
 }
@@ -84,54 +114,105 @@ class SettingsRepository(private val store: SettingsStore) {
     val settings: StateFlow<AppSettings> = _settings.asStateFlow()
 
     fun save(settings: AppSettings) {
-        store.putString(KEY_BASE_URL, settings.baseUrl)
-        store.putString(KEY_API_KEY, settings.apiKey)
-        store.putString(KEY_MODEL, settings.model)
-        store.putString(KEY_TTS_VOICE, settings.ttsVoice)
-        store.putString(KEY_TTS_AUTO, if (settings.ttsAuto) "1" else "0")
-        store.putString(KEY_TTS_SPEED, settings.ttsSpeed.toString())
-        store.putString(KEY_LLM_MODE, settings.llmMode)
-        store.putString(KEY_PIN_QUESTION, if (settings.pinQuestion) "1" else "0")
-        store.putString(KEY_EXTRACT_MODE, settings.contextExtractionMode.toString())
-        store.putString(KEY_CONTEXT_FALLBACK, if (settings.contextFallback) "1" else "0")
-        store.putString(KEY_EXTRACTION_TARGET, settings.extractionTarget.toString())
-        store.putString(KEY_STT_LIMIT, settings.sttLimit.toString())
-        store.putString(KEY_CURRENT_SESSION, settings.currentSession)
+        val e: MutableMap<String, String?> = linkedMapOf(
+            "settings.baseUrl" to settings.baseUrl,
+            "settings.apiKey" to settings.apiKey,
+            "settings.model" to settings.model,
+            "settings.temperature" to settings.temperature.toString(),
+            "settings.maxTokens" to settings.maxTokens.toString(),
+            "settings.systemPrompt" to settings.systemPrompt,
+            "settings.themeMode" to settings.themeMode.toString(),
+            "settings.searchEnabled" to b(settings.searchEnabled),
+            "settings.contextExtractionMode" to settings.contextExtractionMode.toString(),
+            "settings.contextFallback" to b(settings.contextFallback),
+            "settings.extractionTarget" to settings.extractionTarget.toString(),
+            "settings.extractionTimeoutSec" to settings.extractionTimeoutSec.toString(),
+            "settings.voiceMaxSeconds" to settings.voiceMaxSeconds.toString(),
+            "settings.defaultSendToModel" to b(settings.defaultSendToModel),
+            "settings.ttsVoice" to settings.ttsVoice,
+            "settings.ttsAuto" to b(settings.ttsAuto),
+            "settings.ttsSpeed" to settings.ttsSpeed.toString(),
+            "settings.orbSpeed" to settings.orbSpeed.toString(),
+            "settings.statusRings" to b(settings.statusRings),
+            "settings.pinQuestion" to b(settings.pinQuestion),
+            "settings.llmMode" to settings.llmMode,
+            "settings.sttUrl" to settings.sttUrl,
+            "settings.sttKey" to settings.sttKey,
+            "settings.mcpUrl" to settings.mcpUrl,
+            "settings.mcpKey" to settings.mcpKey,
+            "settings.langflowUrl" to settings.langflowUrl,
+            "settings.langflowKey" to settings.langflowKey,
+            "settings.langflowFlowId" to settings.langflowFlowId,
+            "settings.mamServer" to settings.mamServer,
+            "settings.mamClientId" to settings.mamClientId,
+            "settings.mamLogin" to settings.mamLogin,
+            "settings.mamPassword" to settings.mamPassword,
+            "settings.epaBase" to settings.epaBase,
+            "settings.epaTokenBase" to settings.epaTokenBase,
+            "settings.epaApi" to settings.epaApi,
+            "settings.epaSearch" to settings.epaSearch,
+            "settings.epaSlx" to settings.epaSlx,
+            "settings.currentSession" to settings.currentSession,
+        )
+        for ((k, v) in e) store.putString(k, v)
         _settings.value = settings
     }
 
     /** Точечное обновление отдельных полей (переключатели в настройках). */
     fun update(transform: (AppSettings) -> AppSettings) = save(transform(_settings.value))
 
-    private fun load(): AppSettings = AppSettings(
-        baseUrl = store.getString(KEY_BASE_URL) ?: SettingsDefaults.BASE_URL,
-        apiKey = store.getString(KEY_API_KEY) ?: SettingsDefaults.API_KEY,
-        model = store.getString(KEY_MODEL) ?: SettingsDefaults.MODEL,
-        ttsVoice = store.getString(KEY_TTS_VOICE) ?: "irina",
-        ttsAuto = store.getString(KEY_TTS_AUTO) == "1",
-        ttsSpeed = store.getString(KEY_TTS_SPEED)?.toFloatOrNull() ?: 1f,
-        llmMode = store.getString(KEY_LLM_MODE) ?: "bench",
-        pinQuestion = store.getString(KEY_PIN_QUESTION) == "1",
-        contextExtractionMode = store.getString(KEY_EXTRACT_MODE)?.toIntOrNull() ?: 1,
-        contextFallback = store.getString(KEY_CONTEXT_FALLBACK) != "0",
-        extractionTarget = store.getString(KEY_EXTRACTION_TARGET)?.toIntOrNull() ?: 2,
-        sttLimit = store.getString(KEY_STT_LIMIT)?.toIntOrNull() ?: 15,
-        currentSession = store.getString(KEY_CURRENT_SESSION) ?: "",
-    )
+    private fun b(v: Boolean) = if (v) "1" else "0"
 
-    private companion object {
-        const val KEY_BASE_URL = "settings.baseUrl"
-        const val KEY_API_KEY = "settings.apiKey"
-        const val KEY_MODEL = "settings.model"
-        const val KEY_TTS_VOICE = "settings.ttsVoice"
-        const val KEY_TTS_AUTO = "settings.ttsAuto"
-        const val KEY_TTS_SPEED = "settings.ttsSpeed"
-        const val KEY_LLM_MODE = "settings.llmMode"
-        const val KEY_PIN_QUESTION = "settings.pinQuestion"
-        const val KEY_EXTRACT_MODE = "settings.contextExtractionMode"
-        const val KEY_CONTEXT_FALLBACK = "settings.contextFallback"
-        const val KEY_EXTRACTION_TARGET = "settings.extractionTarget"
-        const val KEY_STT_LIMIT = "settings.sttLimit"
-        const val KEY_CURRENT_SESSION = "settings.currentSession"
+    private fun load(): AppSettings {
+        val d = AppSettings(
+            baseUrl = SettingsDefaults.BASE_URL,
+            apiKey = SettingsDefaults.API_KEY,
+            model = SettingsDefaults.MODEL,
+        )
+        fun s(key: String, def: String) = store.getString(key) ?: def
+        fun i(key: String, def: Int) = store.getString(key)?.toIntOrNull() ?: def
+        fun d0(key: String, def: Double) = store.getString(key)?.toDoubleOrNull() ?: def
+        fun f(key: String, def: Float) = store.getString(key)?.toFloatOrNull() ?: def
+        fun bl(key: String, def: Boolean) = store.getString(key)?.let { it == "1" } ?: def
+        return AppSettings(
+            baseUrl = s("settings.baseUrl", d.baseUrl),
+            apiKey = s("settings.apiKey", d.apiKey),
+            model = s("settings.model", d.model),
+            temperature = d0("settings.temperature", 0.7),
+            maxTokens = i("settings.maxTokens", 1024),
+            systemPrompt = s("settings.systemPrompt", SettingsDefaults.SYSTEM_PROMPT),
+            themeMode = i("settings.themeMode", 0),
+            searchEnabled = bl("settings.searchEnabled", true),
+            contextExtractionMode = i("settings.contextExtractionMode", 1),
+            contextFallback = bl("settings.contextFallback", true),
+            extractionTarget = i("settings.extractionTarget", 2),
+            extractionTimeoutSec = i("settings.extractionTimeoutSec", 120),
+            voiceMaxSeconds = i("settings.voiceMaxSeconds", 60),
+            defaultSendToModel = bl("settings.defaultSendToModel", false),
+            ttsVoice = s("settings.ttsVoice", "irina"),
+            ttsAuto = bl("settings.ttsAuto", true),
+            ttsSpeed = f("settings.ttsSpeed", 1f),
+            orbSpeed = f("settings.orbSpeed", 1f),
+            statusRings = bl("settings.statusRings", false),
+            pinQuestion = bl("settings.pinQuestion", false),
+            llmMode = s("settings.llmMode", "bench"),
+            sttUrl = s("settings.sttUrl", SettingsDefaults.STT_URL),
+            sttKey = s("settings.sttKey", SettingsDefaults.STT_KEY),
+            mcpUrl = s("settings.mcpUrl", SettingsDefaults.MCP_URL),
+            mcpKey = s("settings.mcpKey", SettingsDefaults.MCP_KEY),
+            langflowUrl = s("settings.langflowUrl", SettingsDefaults.LANGFLOW_URL),
+            langflowKey = s("settings.langflowKey", SettingsDefaults.LANGFLOW_KEY),
+            langflowFlowId = s("settings.langflowFlowId", SettingsDefaults.LANGFLOW_FLOW_ID),
+            mamServer = s("settings.mamServer", SettingsDefaults.MAM_SERVER),
+            mamClientId = s("settings.mamClientId", SettingsDefaults.MAM_CLIENT_ID),
+            mamLogin = s("settings.mamLogin", SettingsDefaults.MAM_LOGIN),
+            mamPassword = s("settings.mamPassword", SettingsDefaults.MAM_PASSWORD),
+            epaBase = s("settings.epaBase", SettingsDefaults.EPA_BASE),
+            epaTokenBase = s("settings.epaTokenBase", SettingsDefaults.EPA_TOKEN_BASE),
+            epaApi = s("settings.epaApi", SettingsDefaults.EPA_API),
+            epaSearch = s("settings.epaSearch", SettingsDefaults.EPA_SEARCH),
+            epaSlx = s("settings.epaSlx", SettingsDefaults.EPA_SLX),
+            currentSession = s("settings.currentSession", ""),
+        )
     }
 }

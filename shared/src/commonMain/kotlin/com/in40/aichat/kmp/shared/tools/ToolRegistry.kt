@@ -28,6 +28,10 @@ object ToolRegistry {
     /** Наружный режим (без MAM-контейнера): только интернет-инструменты. */
     val WEB_ONLY: List<ToolDef> = listOf(SEARCH, DATE)
 
-    /** Полный набор — внутри контейнера WorksPad (MAM авторизован). */
-    val ALL: List<ToolDef> = listOf(SEARCH, DATE, EPA_CLIENT, EPA_SEARCH)
+    /** Набор инструментов по настройкам: поиск опционален, EPA — только с MAM. */
+    fun forSettings(searchEnabled: Boolean, mamAvailable: Boolean): List<ToolDef> = buildList {
+        if (searchEnabled) add(SEARCH)
+        add(DATE)
+        if (mamAvailable) { add(EPA_CLIENT); add(EPA_SEARCH) }
+    }
 }

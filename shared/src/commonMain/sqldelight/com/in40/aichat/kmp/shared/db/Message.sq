@@ -16,6 +16,9 @@ CREATE TABLE message(
 allBySession:
 SELECT * FROM message WHERE sessionId = :sid ORDER BY createdAt ASC, id ASC;
 
+lastMessage:
+SELECT * FROM message WHERE sessionId = :sid ORDER BY createdAt DESC, id DESC LIMIT 1;
+
 insert:
 INSERT INTO message(role, content, createdAt, sessionId) VALUES (:role, :content, :createdAt, :sessionId);
 

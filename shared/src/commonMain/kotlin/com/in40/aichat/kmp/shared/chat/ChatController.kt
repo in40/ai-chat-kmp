@@ -61,7 +61,7 @@ class ChatController(
         return id
     }
 
-    fun dialogs(): List<ChatRepository.Session> = chatRepo.sessions()
+    fun dialogs(): List<ChatRepository.SessionRow> = chatRepo.sessionRows()
 
     fun dialogTitle(): String = chatRepo.sessionTitle(_dialog.value) ?: "Диалог"
 
@@ -112,8 +112,8 @@ class ChatController(
 
     var ttsHooks: TtsHooks? = null
 
-    /** slxId для подстановки в шаблоны: из MDM (когда MAM поднят), иначе демо-дефолт. */
-    fun slx(): String = SettingsDefaults.EPA_SLX
+    /** slxId для подстановки в шаблоны: из настроек (в бою — из MDM). */
+    fun slx(): String = settingsRepo.settings.value.epaSlx
 
     fun ratingStats(): Pair<Int, Int> = chatRepo.ratingStats()
 
@@ -122,10 +122,17 @@ class ChatController(
     private var slotCacheKey = ""
     private var slotCache: Map<String, String> = emptyMap()
 
+    init {
+        // Боевые сценарии по умолчанию, если библиотека пуста.
+        if (chatRepo.templates().isEmpty()) {
+            SettingsDefaults.DEFAULT_PROMPT_TEMPLATES.forEach { chatRepo.addTemplate(it.take(48), it) }
+        }
+    }
+
     /** Слой A: regex-извлечение из истории (кэш по числу сообщений). */
     fun slots(): Map<String, String> {
         val s = settingsRepo.settings.value
-        if (s.contextExtractionMode == 0) return emptyMap()
+        if (s.contextExtractionMode == 0 || s.contextExtractionMode == 2) return emptyMap()
         val key = _messages.value.size.toString()
         if (key != slotCacheKey) {
             slotCache = ContextExtractor.extract(_messages.value.map { it.content })
@@ -148,12 +155,14 @@ class ChatController(
         val sb = StringBuilder()
         val useFlow = s.extractionTarget == 1 || (s.extractionTarget == 2 && s.llmMode == "flow")
         runCatching {
-            if (useFlow) {
-                sb.append(LangflowClient().run(s.langflowUrl, s.langflowKey, s.langflowFlowId, prompt, session))
-            } else {
-                client.streamChat(
-                    ChatRequest(s.baseUrl, s.apiKey, s.model, listOf(ChatMessage(Role.USER, prompt)), maxTokens = 200)
-                ).collect { ev -> if (ev is ChatEvent.Content) sb.append(ev.text) }
+            kotlinx.coroutines.withTimeout(s.extractionTimeoutSec * 1000L) {
+                if (useFlow) {
+                    sb.append(LangflowClient().run(s.langflowUrl, s.langflowKey, s.langflowFlowId, prompt, session))
+                } else {
+                    client.streamChat(
+                        ChatRequest(s.baseUrl, s.apiKey, s.model, listOf(ChatMessage(Role.USER, prompt)), maxTokens = 200)
+                    ).collect { ev -> if (ev is ChatEvent.Content) sb.append(ev.text) }
+                }
             }
         }
         val llm = ContextExtractor.parseSlotsJson(sb.toString())
@@ -164,7 +173,7 @@ class ChatController(
     fun fillTemplate(body: String): String {
         val s = settingsRepo.settings.value
         val base = slots()
-        val sl = if ("slx" in base) base else base + ("slx" to SettingsDefaults.EPA_SLX)
+        val sl = if ("slx" in base) base else base + ("slx" to s.epaSlx)
         return if (s.contextFallback) ContextExtractor.fillWithFallback(body, sl)
         else ContextExtractor.fill(body, sl)
     }
@@ -200,8 +209,12 @@ class ChatController(
                     .onFailure { _error.value = it.message }
             } else {
                 val mcp = McpToolClient(s.mcpUrl, s.mcpKey)
-                val dispatcher = ToolDispatcher(mcp, EpaClient(mam))
-                val toolDefs = if (mam.available) ToolRegistry.ALL else ToolRegistry.WEB_ONLY
+                val epa = EpaClient(
+                    mam,
+                    EpaClient.EpaSettings(baseUrl = s.epaBase, tokenBase = s.epaTokenBase),
+                )
+                val dispatcher = ToolDispatcher(mcp, epa, s.epaApi, s.epaSearch, s.epaSlx)
+                val toolDefs = ToolRegistry.forSettings(s.searchEnabled, mam.available)
                 var round = 0
                 while (round < 4) {
                     round++
@@ -212,6 +225,8 @@ class ChatController(
                             apiKey = s.apiKey,
                             model = s.model,
                             messages = msgs,
+                            temperature = s.temperature,
+                            maxTokens = s.maxTokens,
                             tools = toolDefs,
                         )
                     ).collect { event ->

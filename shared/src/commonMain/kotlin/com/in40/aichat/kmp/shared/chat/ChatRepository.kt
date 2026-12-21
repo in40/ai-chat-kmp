@@ -4,6 +4,10 @@ import com.in40.aichat.kmp.shared.db.ChatDatabase
 import com.in40.aichat.kmp.shared.net.Role
 import kotlinx.datetime.Clock
 
+import kotlinx.datetime.Instant
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
+
 /** Персистентные диалоги-сессии (SQLDelight): история, оценки, поиск, заголовки. */
 class ChatRepository(private val db: ChatDatabase) {
 
@@ -33,6 +37,22 @@ class ChatRepository(private val db: ChatDatabase) {
     }
 
     fun sessionTitle(id: String): String? = sessions().firstOrNull { it.id == id }?.title
+
+    data class SessionRow(val id: String, val title: String, val preview: String, val time: String)
+
+    /** Строки диалогов для drawer: заголовок, предпросмотр последнего сообщения, время. */
+    fun sessionRows(): List<SessionRow> = sessions().map { s ->
+        val last = db.messageQueries.lastMessage(s.id).executeAsOneOrNull()
+        val preview = if (last == null) "Нет сообщений"
+        else (if (last.role == "user") "Вы: " else "Ассистент: ") +
+            last.content.replace('\n', ' ').trim().take(60)
+        SessionRow(s.id, s.title, preview, last?.let { fmtTime(it.createdAt) } ?: "")
+    }
+
+    private fun fmtTime(ms: Long): String {
+        val ldt = Instant.fromEpochMilliseconds(ms).toLocalDateTime(TimeZone.currentSystemDefault())
+        return ldt.hour.toString().padStart(2, '0') + ":" + ldt.minute.toString().padStart(2, '0')
+    }
 
     fun history(sid: String): List<Stored> = db.messageQueries.allBySession(sid).executeAsList().map {
         Stored(it.id, roleOf(it.role), it.content, it.rating)
