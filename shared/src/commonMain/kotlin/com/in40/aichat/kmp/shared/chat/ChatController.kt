@@ -33,8 +33,11 @@ class ChatController(
     private val settingsRepo: SettingsRepository,
     private val chatRepo: ChatRepository = ChatRepository(ChatDatabase(createDriver())),
     private val client: OpenAiClient = OpenAiClient(),
-    private val mam: MamBridge = createMamBridge(),
+    mamProvider: () -> MamBridge = { createMamBridge() },
 ) {
+    // MAM SDK ленивый: getInstance/authenticate могут блокировать сеть ИФТ —
+    // не должны тормозить первый кадр приложения.
+    private val mam: MamBridge by lazy(mamProvider)
     data class UiMessage(
         val id: Long?,
         val role: Role,

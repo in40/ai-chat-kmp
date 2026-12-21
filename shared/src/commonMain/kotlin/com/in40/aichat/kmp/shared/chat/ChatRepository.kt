@@ -15,13 +15,13 @@ class ChatRepository(private val db: ChatDatabase) {
 
     fun ensureSession(id: String) {
         if (sessions().none { it.id == id }) {
-            db.messageQueries.addSession(id, "Новый диалог", Clock.System.now().toEpochMilliseconds())
+            db.messageQueries.addSession(id, "AI Chat", Clock.System.now().toEpochMilliseconds())
         }
     }
 
     fun createSession(): String {
         val id = "s" + Clock.System.now().toEpochMilliseconds()
-        db.messageQueries.addSession(id, "Новый диалог", Clock.System.now().toEpochMilliseconds())
+        db.messageQueries.addSession(id, "AI Chat", Clock.System.now().toEpochMilliseconds())
         return id
     }
 

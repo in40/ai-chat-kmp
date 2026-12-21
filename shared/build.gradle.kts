@@ -25,6 +25,7 @@ kotlin {
             api(compose.foundation)
             api(compose.material3)
             api(libs.compose.material.icons.core)
+            implementation(compose.components.resources)
             api(compose.ui)
             implementation(libs.kotlinx.coroutines.core)
             implementation(libs.kotlinx.serialization.json)
@@ -39,6 +40,7 @@ kotlin {
         androidMain.dependencies {
             implementation(libs.androidx.security.crypto)
             implementation(libs.sqldelight.android.driver)
+            implementation(libs.dagger)
             implementation(files("libs/workspad-mam-sdk.aar"))
         }
         iosMain.dependencies {
@@ -65,4 +67,8 @@ sqldelight {
             packageName.set("com.in40.aichat.kmp.shared.db")
         }
     }
+}
+
+compose.resources {
+    packageOfResClass = "com.in40.aichat.kmp.shared.res"
 }

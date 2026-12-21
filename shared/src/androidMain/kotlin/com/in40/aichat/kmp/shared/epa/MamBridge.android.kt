@@ -8,6 +8,7 @@ import com.workspad.mamsdk.client.WorksPadMamClient
 import com.workspad.mamsdk.data.security.Credentials
 import com.workspad.mamsdk.errors.ProxyError
 import com.workspad.mamsdk.managers.ProxyListener
+import kotlin.concurrent.thread
 
 /**
  * Мост к WorksPad MAM SDK: авторизация учёткой ИФТ, локальный прокси-туннель,
@@ -58,15 +59,26 @@ private class AndroidMamBridge : MamBridge {
     }
 
     init {
-        client?.authenticate(
-            authListener,
-            Credentials(
-                login = SettingsDefaults.MAM_LOGIN,
-                password = SettingsDefaults.MAM_PASSWORD,
-                serverUrl = SettingsDefaults.MAM_SERVER,
-                clientId = SettingsDefaults.MAM_CLIENT_ID,
-            ),
-        ) ?: Log.i(TAG, "MAM client null — EPA будет недоступен")
+        // Авторизация MAM — вне главной нити: сеть ИФТ может быть недоступна,
+        // синхронный вызов блокировал бы первый кадр (splash «залипал»).
+        if (client == null) {
+            Log.i(TAG, "MAM client null — EPA будет недоступен")
+        } else {
+            val c = client
+            thread(name = "kmp-mam-auth") {
+                runCatching {
+                    c.authenticate(
+                        authListener,
+                        Credentials(
+                            login = SettingsDefaults.MAM_LOGIN,
+                            password = SettingsDefaults.MAM_PASSWORD,
+                            serverUrl = SettingsDefaults.MAM_SERVER,
+                            clientId = SettingsDefaults.MAM_CLIENT_ID,
+                        ),
+                    )
+                }.onFailure { Log.w(TAG, "authenticate threw", it) }
+            }
+        }
     }
 
     override suspend fun proxy(): Pair<String, Int>? =
