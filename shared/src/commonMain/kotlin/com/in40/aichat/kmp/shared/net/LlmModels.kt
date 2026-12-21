@@ -16,7 +16,14 @@ data class ChatMessage(
     val content: String,
     val toolCalls: List<ToolCall> = emptyList(),
     val toolCallId: String? = null,
+    /** base64 `data:` URL картинок — части `image_url` (vision), как в бою. */
+    val images: List<String> = emptyList(),
+    /** Офис/PDF для ИФТ-флоу: base64-части `files`. */
+    val files: List<ChatFile> = emptyList(),
 )
+
+/** Файл для поля `files` ИФТ-флоу (порт боевого ChatFile): data — base64 без префикса. */
+data class ChatFile(val name: String, val mime: String, val data: String)
 
 /** Описание инструмента для поля `tools` запроса. */
 data class ToolDef(val name: String, val description: String, val parametersJson: String)

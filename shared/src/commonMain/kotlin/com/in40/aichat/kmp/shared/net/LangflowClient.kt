@@ -23,13 +23,22 @@ import kotlinx.serialization.json.put
  */
 class LangflowClient(private val http: HttpClient = OpenAiClient.defaultClient()) {
 
-    suspend fun run(baseUrl: String, apiKey: String, flowId: String, input: String, session: String): String {
+    suspend fun run(baseUrl: String, apiKey: String, flowId: String, input: String, session: String,
+                    files: List<com.in40.aichat.kmp.shared.net.ChatFile> = emptyList()): String {
         val url = "${baseUrl.trimEnd('/')}/api/v1/run/$flowId"
         val body = buildJsonObject {
             put("input_value", input)
             put("output_type", "text")
             put("stream", false)
             if (session.isNotBlank()) put("session", session)
+            // Офис/PDF: base64-части, флоу распаковывает и парсит на сервере (как в бою).
+            if (files.isNotEmpty()) put("files", JsonArray(files.map { f ->
+                buildJsonObject {
+                    put("name", f.name)
+                    put("mime", f.mime)
+                    put("data", f.data)
+                }
+            }))
         }
         val client = if (isPinHost(url)) OpenAiClient.pinnedClient() else http
         val resp = client.post(url) {

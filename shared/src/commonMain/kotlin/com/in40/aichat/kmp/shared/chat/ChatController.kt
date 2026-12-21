@@ -8,6 +8,7 @@ import com.in40.aichat.kmp.shared.epa.createMamBridge
 import com.in40.aichat.kmp.shared.net.ChatEvent
 import com.in40.aichat.kmp.shared.net.IftFrontendTools
 import com.in40.aichat.kmp.shared.net.ChatMessage
+import com.in40.aichat.kmp.shared.net.ChatFile
 import com.in40.aichat.kmp.shared.net.ChatRequest
 import com.in40.aichat.kmp.shared.net.LangflowClient
 import com.in40.aichat.kmp.shared.net.OpenAiClient
@@ -45,6 +46,7 @@ class ChatController(
         val role: Role,
         val content: String,
         val rating: Long? = null,
+        val attachments: List<Attachment> = emptyList(),
     )
 
     /** Идентификатор сессии Langflow (постоянный на запуск приложения). */
@@ -65,13 +67,17 @@ class ChatController(
 
     fun dialogs(): List<ChatRepository.SessionRow> = chatRepo.sessionRows()
 
+    /** ⋮ в списке диалогов (как в бою): переименовать. */
+    fun renameDialog(id: String, title: String) =
+        chatRepo.renameSession(id, title.trim().ifBlank { "AI Chat" })
+
     fun dialogTitle(): String = chatRepo.sessionTitle(_dialog.value) ?: "Диалог"
 
     fun switchDialog(id: String) {
         if (id == _dialog.value) return
         settingsRepo.update { it.copy(currentSession = id) }
         _dialog.value = id
-        _messages.value = chatRepo.history(id).map { UiMessage(it.id, it.role, it.content, it.rating) }
+        _messages.value = chatRepo.history(id).map { UiMessage(it.id, it.role, it.content, it.rating, Attachment.decode(it.attachments)) }
         slotCacheKey = ""
     }
 
@@ -208,20 +214,40 @@ class ChatController(
         else ContextExtractor.fill(body, _slotInfo.value)
     }
 
+    /**
+     * Отправляемый/хранимый текст: набранное сообщение плюс fenced-блок на каждый
+     * текстовый файл (боевой composeBody). Картинки в тело не попадают — частями.
+     */
+    private fun composeBody(text: String, staged: List<PendingAttachment>): String {
+        val sb = StringBuilder(text)
+        staged.filter { it.kind == AttachmentKind.TEXT }.forEach { file ->
+            if (sb.isNotEmpty()) sb.append("\n\n")
+            sb.append(Attachment.textBlock(file.name, file.text.orEmpty()))
+        }
+        return sb.toString().trim()
+    }
+
     private var job: kotlinx.coroutines.Job? = null
 
-    fun send(text: String, scope: CoroutineScope, target: String? = null) {
+    fun send(
+        text: String,
+        scope: CoroutineScope,
+        target: String? = null,
+        staged: List<PendingAttachment> = emptyList(),
+    ) {
         val trimmed = text.trim()
-        if (trimmed.isEmpty() || _streaming.value) return
+        if ((trimmed.isEmpty() && staged.isEmpty()) || _streaming.value) return
         _error.value = null
         _status.value = null
         val sid = _dialog.value
-        val userId = chatRepo.insertAndId(sid, Role.USER, trimmed)
+        val body = composeBody(trimmed, staged)
+        val attJson = Attachment.encode(staged.map { it.toAttachment() })
+        val userId = chatRepo.insertAndId(sid, Role.USER, body, attJson)
         // Заголовок диалога — первый вопрос (как в бою).
         if (_messages.value.none { it.role == Role.USER }) {
-            chatRepo.renameSession(sid, trimmed.take(48))
+            chatRepo.renameSession(sid, trimmed.ifBlank { staged.firstOrNull()?.name ?: "Файл" }.take(48))
         }
-        _messages.update { it + UiMessage(userId, Role.USER, trimmed) }
+        _messages.update { it + UiMessage(userId, Role.USER, body, attachments = staged.map { it.toAttachment() }) }
         job = scope.launch {
             _streaming.value = true
             _streamingText.value = ""
@@ -231,7 +257,17 @@ class ChatController(
             val mode = target ?: s.llmMode
             var msgs = buildList {
                 add(ChatMessage(Role.SYSTEM, s.systemPrompt))
-                chatRepo.history(sid).forEach { add(ChatMessage(it.role, it.content)) }
+                chatRepo.history(sid).forEach { m ->
+                    val att = Attachment.decode(m.attachments)
+                    add(ChatMessage(
+                        m.role, m.content,
+                        images = att.mapNotNull { a -> a.dataUrl.takeIf { a.kind == AttachmentKind.IMAGE } },
+                        files = att.mapNotNull { a ->
+                            a.dataUrl?.let { ChatFile(a.name, a.mime, it.substringAfter("base64,", it)) }
+                                ?.takeIf { a.kind == AttachmentKind.DOCUMENT }
+                        },
+                    ))
+                }
             }
             val mcp = McpToolClient(s.mcpUrl, s.mcpKey)
             val epa = EpaClient(
@@ -249,6 +285,7 @@ class ChatController(
                     IftFrontendTools(LangflowClient(), dispatcher).run(
                         s.langflowUrl, s.langflowKey, s.langflowFlowId, session,
                         trimmed, toolDefs, { status -> _status.value = status },
+                        files = msgs.lastOrNull { it.role == Role.USER }?.files.orEmpty(),
                     )
                 }.onSuccess { _streamingText.value = it; ttsHooks?.onDelta(it) }
                     .onFailure { _error.value = it.message }
@@ -374,9 +411,13 @@ class ChatController(
         val idx = _messages.value.indexOfFirst { it.id == id }
         if (idx < 0) return
         val sid = chatRepo.createSession()
-        chatRepo.renameSession(sid, _messages.value.firstOrNull { it.role == Role.USER }?.content?.take(48) ?: "Форк")
+        // Как в бою (SessionLogic.branchTitle): заголовок ветки = заголовок оригинала + « (ветка)».
+        val base = chatRepo.sessionTitle(_dialog.value)?.trim()?.ifBlank { null }
+            ?: _messages.value.firstOrNull { it.role == Role.USER }?.content?.take(48)
+            ?: "Форк"
+        chatRepo.renameSession(sid, base + " (ветка)")
         _messages.value.take(idx + 1).forEach {
-            chatRepo.insertAndId(sid, it.role, it.content)
+            chatRepo.insertAndId(sid, it.role, it.content, Attachment.encode(it.attachments))
         }
         switchDialog(sid)
     }

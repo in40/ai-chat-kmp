@@ -30,6 +30,7 @@ class IftFrontendTools(
     suspend fun run(
         url: String, apiKey: String, flowId: String, session: String,
         question: String, toolDefs: List<ToolDef>, onStatus: (String) -> Unit,
+        files: List<ChatFile> = emptyList(),
     ): String {
         val toolsJson = buildJsonArray {
             toolDefs.forEach { t ->
@@ -48,7 +49,7 @@ class IftFrontendTools(
             put("tools", toolsJson)
         }.toString()
         repeat(MAX_ROUNDS) {
-            val text = langflow.run(url, apiKey, flowId, inputValue, session)
+            val text = langflow.run(url, apiKey, flowId, inputValue, session, files)
             val calls = parseToolCalls(text) ?: return text
             val results = buildJsonArray {
                 calls.forEach { c ->

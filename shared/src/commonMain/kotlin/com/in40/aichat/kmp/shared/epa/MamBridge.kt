@@ -13,6 +13,15 @@ interface MamBridge {
     suspend fun epaCredentials(): Pair<String, String>?
     /** slxId клиента из MDM-профиля. */
     suspend fun slx(): String?
+
+    // --- диагностика для экрана настроек (как боевые кнопки MAM) -----------------
+    /** Авторизация в WorksPad по указанным данным; возвращает человекочитаемый итог. */
+    suspend fun authenticateWith(login: String, password: String, server: String, clientId: String): String
+    /** Проверка состояния авторизации SDK. */
+    suspend fun checkAuthorizedText(): String
+    suspend fun startProxyText(): String
+    suspend fun stopProxyText(): String
+    suspend fun proxyStatusText(): String
 }
 
 expect fun createMamBridge(): MamBridge

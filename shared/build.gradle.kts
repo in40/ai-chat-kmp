@@ -40,6 +40,7 @@ kotlin {
         commonTest.dependencies { implementation(kotlin("test")) }
         androidMain.dependencies {
             implementation(libs.androidx.security.crypto)
+            implementation(libs.androidx.activity.compose)
             implementation(libs.sqldelight.android.driver)
             implementation(libs.dagger)
             implementation(files("libs/workspad-mam-sdk.aar"))

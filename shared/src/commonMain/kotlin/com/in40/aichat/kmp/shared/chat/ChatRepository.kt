@@ -11,7 +11,13 @@ import kotlinx.datetime.toLocalDateTime
 /** Персистентные диалоги-сессии (SQLDelight): история, оценки, поиск, заголовки. */
 class ChatRepository(private val db: ChatDatabase) {
 
-    data class Stored(val id: Long, val role: Role, val content: String, val rating: Long?)
+    data class Stored(
+        val id: Long,
+        val role: Role,
+        val content: String,
+        val rating: Long?,
+        val attachments: String? = null,
+    )
     data class Session(val id: String, val title: String, val createdAt: Long)
 
     fun sessions(): List<Session> =
@@ -55,14 +61,15 @@ class ChatRepository(private val db: ChatDatabase) {
     }
 
     fun history(sid: String): List<Stored> = db.messageQueries.allBySession(sid).executeAsList().map {
-        Stored(it.id, roleOf(it.role), it.content, it.rating)
+        Stored(it.id, roleOf(it.role), it.content, it.rating, it.attachments)
     }
 
     /** Вставляет сообщение и возвращает его id (одна транзакция на том же соединении). */
-    fun insertAndId(sid: String, role: Role, content: String): Long = db.messageQueries.transactionWithResult {
-        db.messageQueries.insert(role.wire, content, Clock.System.now().toEpochMilliseconds(), sid)
-        db.messageQueries.lastId().executeAsOne()
-    }
+    fun insertAndId(sid: String, role: Role, content: String, attachments: String? = null): Long =
+        db.messageQueries.transactionWithResult {
+            db.messageQueries.insert(role.wire, content, Clock.System.now().toEpochMilliseconds(), sid, attachments)
+            db.messageQueries.lastId().executeAsOne()
+        }
 
     fun rate(id: Long, rating: Long?) = db.messageQueries.setRating(rating, id)
 

@@ -9,6 +9,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -36,6 +37,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.Close
@@ -60,7 +62,10 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -88,10 +93,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import com.in40.aichat.kmp.shared.epa.EpaClient
+import com.in40.aichat.kmp.shared.epa.createMamBridge
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.material.icons.filled.Description
+import com.in40.aichat.kmp.shared.chat.Attachment
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -100,9 +112,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import org.jetbrains.compose.resources.painterResource
 import com.in40.aichat.kmp.shared.chat.ChatController
+import com.in40.aichat.kmp.shared.chat.PendingAttachment
+import com.in40.aichat.kmp.shared.chat.PrepareResult
+import com.in40.aichat.kmp.shared.chat.prepareAttachment
+import com.in40.aichat.kmp.shared.chat.rememberAttachmentPicker
 import com.in40.aichat.kmp.shared.net.Role
 import com.in40.aichat.kmp.shared.settings.AppSettings
 import com.in40.aichat.kmp.shared.settings.SettingsRepository
@@ -114,7 +131,9 @@ import com.in40.aichat.kmp.shared.tts.createTts
 import com.in40.aichat.kmp.shared.ui.AiChatTheme
 import com.in40.aichat.kmp.shared.util.ContextExtractor
 import com.in40.aichat.kmp.shared.ui.BlueFlow
+import com.in40.aichat.kmp.shared.ui.AttachmentThumb
 import com.in40.aichat.kmp.shared.ui.Composer
+import com.in40.aichat.kmp.shared.chat.decodeDataUrlBitmap
 import com.in40.aichat.kmp.shared.ui.GreenModel
 import com.in40.aichat.kmp.shared.ui.MarkdownLite
 import com.in40.aichat.kmp.shared.ui.OrbRipples
@@ -135,10 +154,12 @@ fun App(buildStamp: String = "dev") {
     val dark = when (saved.themeMode) { 1 -> false; 2 -> true; else -> isSystemInDarkTheme() }
     AiChatTheme(darkTheme = dark) {
         var showSettings by remember { mutableStateOf(false) }
+        // Мост MAM один на всё приложение: авторизация из настроек видна чату.
+        val mam = remember { createMamBridge() }
         if (showSettings) {
-            SettingsScreen(settingsRepo, buildStamp) { showSettings = false }
+            SettingsScreen(settingsRepo, buildStamp, mam) { showSettings = false }
         } else {
-            val chat = remember { ChatController(settingsRepo) }
+            val chat = remember { ChatController(settingsRepo, mamProvider = { mam }) }
             val tts = remember { createTts() }
             ChatScreen(chat, tts, settingsRepo, onOpenSettings = { showSettings = true })
         }
@@ -178,9 +199,23 @@ private fun ChatScreen(
     val listState = rememberLazyListState()
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val snack = remember { SnackbarHostState() }
+    var staged by remember { mutableStateOf<List<PendingAttachment>>(emptyList()) }
+    var menuOpenId by remember { mutableStateOf<String?>(null) }
+    var renameTarget by remember { mutableStateOf<String?>(null) }
+    var deleteTarget by remember { mutableStateOf<String?>(null) }
+    var renameText by remember { mutableStateOf("") }
+    val pickAttachment = rememberAttachmentPicker { uri ->
+        scope.launch {
+            when (val r = prepareAttachment(uri)) {
+                is PrepareResult.Ready -> staged = staged + r.pending
+                PrepareResult.Unsupported -> snack.showSnackbar("Этот формат не отправляется")
+                PrepareResult.TooLarge -> snack.showSnackbar("Файл слишком большой")
+                PrepareResult.Failed -> snack.showSnackbar("Не удалось прочитать файл")
+            }
+        }
+    }
 
     val voice = settingsRepo.settings.value.ttsVoice
-    val pin = settingsRepo.settings.value.pinQuestion
 
     // Потоковая озвучка: «Читать сразу» кормит TTS дельтами стрима.
     LaunchedEffect(Unit) {
@@ -201,15 +236,51 @@ private fun ChatScreen(
         }
     }
 
-    LaunchedEffect(messages.size) {
-        if (messages.isEmpty()) return@LaunchedEffect
-        val target = if (pin) messages.size - 1
-        else messages.size - 1 + if (streamingText.isNotEmpty()) 1 else 0
-        listState.animateScrollToItem(target.coerceAtLeast(0))
-    }
-    LaunchedEffect(streamingText) {
-        if (!pin && streaming && streamingText.isNotEmpty()) {
-            listState.animateScrollToItem(messages.size)
+    // Порт боевого answerScrollMode: 1 — скролл за ответом, 2 — к началу ответа,
+    // 3 — вопрос+ответ (вопрос прибит к верху, по окончании видно оба), 4 — без скролла.
+    val wasStreaming = remember { mutableStateOf(false) }
+    val pinTop = remember { mutableStateOf(false) }
+    val following = remember { mutableStateOf(true) }
+    LaunchedEffect(messages.size, streamingText, streaming) {
+        val mode = settings.answerScrollMode
+        val last = messages.lastOrNull() ?: return@LaunchedEffect
+        val finished = wasStreaming.value && !streaming
+        wasStreaming.value = streaming
+        val streamBubble = streamingText.isNotEmpty()
+        val lastIdx = (messages.size - 1 + if (streamBubble) 1 else 0).coerceAtLeast(0)
+        if (last.role == Role.USER && streaming && !streamBubble) {
+            // Новый вопрос: в режимах 2–4 при наличии прежнего ответа прибиваем к верху.
+            val hasPriorAnswer = messages.take(messages.lastIndex).any { it.role == Role.ASSISTANT }
+            if (hasPriorAnswer && mode != 1) {
+                pinTop.value = true; following.value = false
+                listState.animateScrollToItem(messages.lastIndex, 0)
+            } else {
+                pinTop.value = false; following.value = true
+                listState.animateScrollToItem(messages.lastIndex)
+            }
+        } else if (finished && last.role == Role.ASSISTANT) {
+            if (mode == 2 || mode == 3) { pinTop.value = false; following.value = false }
+            if (mode == 2) listState.animateScrollToItem(lastIdx, 0)
+            else if (mode == 3) listState.animateScrollToItem((lastIdx - 1).coerceAtLeast(0), 0)
+        } else if (streaming && streamBubble) {
+            if (pinTop.value) {
+                if (mode != 4) {
+                    val info = listState.layoutInfo
+                    val answerItem = info.visibleItemsInfo.firstOrNull { it.index == lastIdx }
+                    if (answerItem != null && answerItem.offset + answerItem.size >= info.viewportEndOffset) {
+                        pinTop.value = false; following.value = true
+                    }
+                }
+            } else if (following.value) {
+                val info = listState.layoutInfo
+                val lastItem = info.visibleItemsInfo.lastOrNull { it.index == info.totalItemsCount - 1 }
+                if (lastItem != null) {
+                    val overflow = lastItem.offset + lastItem.size - info.viewportEndOffset
+                    if (overflow > 0) scope.launch { listState.scrollBy(overflow.toFloat()) }
+                } else {
+                    scope.launch { listState.scrollToItem(lastIdx) }
+                }
+            }
         }
     }
     // Ошибку видно сразу: прокручиваем к карточке с текстом ошибки.
@@ -217,10 +288,13 @@ private fun ChatScreen(
         if (error != null) listState.animateScrollToItem(messages.size + if (streamingText.isNotEmpty()) 1 else 0)
     }
 
-    val sendEnabled = input.isNotBlank() && !streaming && !recording
+    val focus = LocalFocusManager.current
+    val sendEnabled = (input.isNotBlank() || staged.isNotEmpty()) && !streaming && !recording
     fun doSend() {
-        chat.send(input, scope, msgTarget)
+        chat.send(input, scope, msgTarget, staged)
+        staged = emptyList()
         input = ""
+        focus.clearFocus() // как в бою: после отправки клавиатура прячется
     }
     fun doMic() {
         if (recording) {
@@ -267,9 +341,6 @@ private fun ChatScreen(
                         style = MaterialTheme.typography.titleMedium,
                         modifier = Modifier.weight(1f),
                     )
-                    IconButton(onClick = { drawerSearch = " " }) {
-                        Icon(Icons.Filled.Search, "Поиск")
-                    }
                 }
                 Spacer(Modifier.height(4.dp))
                 TextButton(onClick = {
@@ -280,40 +351,27 @@ private fun ChatScreen(
                     Spacer(Modifier.width(6.dp))
                     Text("Новый диалог")
                 }
-                if (drawerSearch.isNotBlank()) {
-                    OutlinedTextField(
-                        value = drawerSearch, onValueChange = { drawerSearch = it },
-                        placeholder = { Text("Поиск по диалогам") }, singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
+                HorizontalDivider()
+                // Как в бою (SessionDrawer): поле поиска всегда видно, фильтрует список по заголовку.
+                OutlinedTextField(
+                    value = drawerSearch, onValueChange = { drawerSearch = it },
+                    singleLine = true,
+                    leadingIcon = { Icon(Icons.Filled.Search, null) },
+                    placeholder = { Text("Поиск по диалогам") },
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                )
+                val shownSessions = if (drawerSearch.isBlank()) sessions
+                else sessions.filter { it.title.contains(drawerSearch.trim(), ignoreCase = true) }
+                if (shownSessions.isEmpty()) {
+                    Text(
+                        if (drawerSearch.isBlank()) "Нет диалогов" else "Ничего не найдено",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
                     )
-                }
-                Spacer(Modifier.height(4.dp))
-                if (drawerSearch.isNotBlank()) {
-                    val hits = chat.search(drawerSearch)
-                    LazyColumn(Modifier.weight(1f)) {
-                        items(hits) { r ->
-                            Surface(
-                                shape = MaterialTheme.shapes.medium,
-                                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                                onClick = {
-                                    if (r.sessionId.isNotEmpty()) {
-                                        chat.switchDialog(r.sessionId); dialogTick++
-                                    }
-                                    drawerSearch = ""
-                                    scope.launch { drawerState.close() }
-                                },
-                            ) {
-                                Text(
-                                    (if (r.role == Role.USER) "Я: " else "Модель: ") + r.content.take(120),
-                                    Modifier.padding(8.dp),
-                                    style = MaterialTheme.typography.bodySmall,
-                                )
-                            }
-                        }
-                    }
                 } else {
                     LazyColumn(Modifier.weight(1f)) {
-                        items(sessions) { s ->
+                        items(shownSessions) { s ->
                             Row(
                                 modifier = Modifier.fillMaxWidth()
                                     .clickable {
@@ -340,6 +398,26 @@ private fun ChatScreen(
                                     s.time, style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
+                                // ⋮ как в боевом SessionDrawer: переименовать/удалить.
+                                Box {
+                                    IconButton(onClick = { menuOpenId = s.id },
+                                        modifier = Modifier.size(28.dp)) {
+                                        Icon(Icons.Filled.MoreVert, "Меню", modifier = Modifier.size(18.dp))
+                                    }
+                                    DropdownMenu(
+                                        expanded = menuOpenId == s.id,
+                                        onDismissRequest = { menuOpenId = null },
+                                    ) {
+                                        DropdownMenuItem(text = { Text("Переименовать") }, onClick = {
+                                            menuOpenId = null
+                                            renameText = s.title; renameTarget = s.id
+                                        })
+                                        DropdownMenuItem(text = { Text("Удалить") }, onClick = {
+                                            menuOpenId = null
+                                            deleteTarget = s.id
+                                        })
+                                    }
+                                }
                             }
                         }
                     }
@@ -385,12 +463,13 @@ private fun ChatScreen(
                     onValueChange = { input = it },
                     onSend = ::doSend,
                     onSendModel = {
-                        chat.send(input, scope, "model"); input = ""
+                        chat.send(input, scope, "model", staged)
+                        staged = emptyList(); input = ""; focus.clearFocus()
                     },
                     onStop = { chat.stopStreaming() },
-                    onAttach = {
-                        scope.launch { snack.showSnackbar("Вложения в порте пока недоступны") }
-                    },
+                    onAttach = { pickAttachment() },
+                    attachments = staged,
+                    onRemoveAttachment = { id -> staged = staged.filterNot { it.id == id } },
                     onMic = ::doMic,
                     recording = recording,
                     sttBusy = transcribing,
@@ -487,6 +566,41 @@ private fun ChatScreen(
                 }
             }
         }
+    }
+
+    // ⋮ диалогов: переименование и удаление с подтверждением (боевой SessionDrawer).
+    renameTarget?.let { id ->
+        AlertDialog(
+            onDismissRequest = { renameTarget = null },
+            title = { Text("Переименовать диалог") },
+            text = {
+                OutlinedTextField(
+                    value = renameText, onValueChange = { renameText = it },
+                    singleLine = true, modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    chat.renameDialog(id, renameText)
+                    renameTarget = null; dialogTick++
+                }) { Text("Сохранить") }
+            },
+            dismissButton = { TextButton(onClick = { renameTarget = null }) { Text("Отмена") } },
+        )
+    }
+    deleteTarget?.let { id ->
+        AlertDialog(
+            onDismissRequest = { deleteTarget = null },
+            title = { Text("Удалить диалог?") },
+            text = { Text("Сообщения будут удалены безвозвратно.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    chat.deleteDialog(id)
+                    deleteTarget = null; dialogTick++
+                }) { Text("Удалить") }
+            },
+            dismissButton = { TextButton(onClick = { deleteTarget = null }) { Text("Отмена") } },
+        )
     }
 
     if (templatesOpen) {
@@ -617,6 +731,7 @@ private fun MessageRow(
 ) {
     val isUser = message.role == Role.USER
     val clipboard = LocalClipboardManager.current
+    var viewImage by remember { mutableStateOf<Attachment?>(null) }
     Column(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = if (isUser) Alignment.End else Alignment.Start,
@@ -634,6 +749,34 @@ private fun MessageRow(
                 ),
         ) {
             Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                if (message.attachments.isNotEmpty()) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(bottom = 6.dp),
+                    ) {
+                        message.attachments.forEach { a ->
+                            if (a.isImage) {
+                                AttachmentThumb(
+                                    a.dataUrl,
+                                    Modifier.size(96.dp).clip(RoundedCornerShape(12.dp))
+                                        .clickable { viewImage = a },
+                                )
+                            } else {
+                                Surface(shape = MaterialTheme.shapes.small, tonalElevation = 2.dp) {
+                                    Row(
+                                        Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Icon(Icons.Filled.Description, null, modifier = Modifier.size(14.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(a.name, style = MaterialTheme.typography.labelMedium,
+                                            maxLines = 1)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 if (isUser) Text(message.content, style = MaterialTheme.typography.bodyLarge)
                 else Text(MarkdownLite.render(message.content), style = MaterialTheme.typography.bodyLarge)
             }
@@ -680,6 +823,31 @@ private fun MessageRow(
             }
         }
     }
+
+    // Тап по картинке — полноэкранный просмотр (боевой ImageViewer).
+    viewImage?.let { img ->
+        Dialog(
+            onDismissRequest = { viewImage = null },
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+            Box(
+                Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.92f))
+                    .clickable { viewImage = null },
+                contentAlignment = Alignment.Center,
+            ) {
+                val bmp = remember(img) { decodeDataUrlBitmap(img.dataUrl) }
+                if (bmp != null) {
+                    Image(
+                        bitmap = bmp, contentDescription = img.name,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize().padding(8.dp),
+                    )
+                } else {
+                    Text("Не удалось показать изображение", color = Color.White)
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -696,9 +864,30 @@ private fun ActionIcon(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SettingsScreen(settingsRepo: SettingsRepository, buildStamp: String, onBack: () -> Unit) {
+private fun SettingsScreen(
+    settingsRepo: SettingsRepository,
+    buildStamp: String,
+    mam: com.in40.aichat.kmp.shared.epa.MamBridge,
+    onBack: () -> Unit,
+) {
     val saved by settingsRepo.settings.collectAsState()
     fun upd(t: (AppSettings) -> AppSettings) = settingsRepo.update(t)
+    val scope = rememberCoroutineScope()
+    var mamBusy by remember { mutableStateOf(false) }
+    var mamResult by remember { mutableStateOf("") }
+    var epaBusy by remember { mutableStateOf(false) }
+    var epaResult by remember { mutableStateOf("") }
+    var epaQuery by remember { mutableStateOf("газпром") }
+    fun epa() = EpaClient(
+        mam, EpaClient.EpaSettings(baseUrl = saved.epaBase, tokenBase = saved.epaTokenBase),
+    )
+    suspend fun epaRun(block: suspend (EpaClient) -> Pair<Int, String>): String =
+        runCatching {
+            val (code, body) = block(epa())
+            "HTTP $code: ${body.take(500)}"
+        }.getOrElse { "Ошибка: ${it.message ?: it.javaClass.simpleName}" }
+    fun cardUrl(s: AppSettings) =
+        if (s.epaApi.contains("slxid")) s.epaApi else "${'$'}{s.epaApi}?slxid=${'$'}{s.epaSlx}&vtb_orgid=0"
     @Composable
     fun field(label: String, value: String, lines: Int = 1, onChange: (String) -> Unit) {
         OutlinedTextField(
@@ -756,6 +945,38 @@ private fun SettingsScreen(settingsRepo: SettingsRepository, buildStamp: String,
             field("ClientID", saved.mamClientId) { v -> upd { s -> s.copy(mamClientId = v) } }
             field("Логин", saved.mamLogin) { v -> upd { s -> s.copy(mamLogin = v) } }
             field("Пароль", saved.mamPassword) { v -> upd { s -> s.copy(mamPassword = v) } }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = {
+                    mamBusy = true
+                    scope.launch {
+                        mamResult = mam.authenticateWith(
+                            saved.mamLogin, saved.mamPassword, saved.mamServer, saved.mamClientId)
+                        mamBusy = false
+                    }
+                }, enabled = !mamBusy) { Text("Авторизация") }
+                Button(onClick = {
+                    mamBusy = true
+                    scope.launch { mamResult = mam.checkAuthorizedText(); mamBusy = false }
+                }, enabled = !mamBusy) { Text("Проверить") }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = {
+                    mamBusy = true
+                    scope.launch { mamResult = mam.startProxyText(); mamBusy = false }
+                }, enabled = !mamBusy) { Text("Прокси старт") }
+                Button(onClick = {
+                    mamBusy = true
+                    scope.launch { mamResult = mam.stopProxyText(); mamBusy = false }
+                }, enabled = !mamBusy) { Text("Прокси стоп") }
+                Button(onClick = {
+                    mamBusy = true
+                    scope.launch { mamResult = mam.proxyStatusText(); mamBusy = false }
+                }, enabled = !mamBusy) { Text("Статус прокси") }
+            }
+            if (mamResult.isNotEmpty()) {
+                Text(mamResult, style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary)
+            }
 
             Text("Модель", style = MaterialTheme.typography.titleSmall)
             field("Сервер (baseUrl)", saved.baseUrl) { v -> upd { s -> s.copy(baseUrl = v) } }
@@ -788,12 +1009,75 @@ private fun SettingsScreen(settingsRepo: SettingsRepository, buildStamp: String,
                 (if (saved.llmMode == "flow") "ИФТ ✓" else "ИФТ") to { upd { it.copy(llmMode = "flow") } },
             ))
 
-            Text("EPA", style = MaterialTheme.typography.titleSmall)
-            field("EPA base", saved.epaBase) { v -> upd { s -> s.copy(epaBase = v) } }
+            Text("EPA (ИФТ)", style = MaterialTheme.typography.titleSmall)
+            field("EPA base URL", saved.epaBase) { v -> upd { s -> s.copy(epaBase = v) } }
+            field("EPA ClientID", saved.epaClientId) { v -> upd { s -> s.copy(epaClientId = v) } }
+            field("EPA ClientSecret", saved.epaClientSecret) { v -> upd { s -> s.copy(epaClientSecret = v) } }
             field("Токен base", saved.epaTokenBase) { v -> upd { s -> s.copy(epaTokenBase = v) } }
-            field("API (карточка)", saved.epaApi) { v -> upd { s -> s.copy(epaApi = v) } }
-            field("API (поиск)", saved.epaSearch) { v -> upd { s -> s.copy(epaSearch = v) } }
-            field("slxId", saved.epaSlx) { v -> upd { s -> s.copy(epaSlx = v) } }
+            field("URL API (не флоу)", saved.epaApi) { v -> upd { s -> s.copy(epaApi = v) } }
+            field("URL поиска", saved.epaSearch) { v -> upd { s -> s.copy(epaSearch = v) } }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.weight(1f)) {
+                    field("slxId клиента", saved.epaSlx) { v -> upd { s -> s.copy(epaSlx = v) } }
+                }
+                Button(
+                    onClick = {
+                        epaBusy = true
+                        scope.launch { epaResult = epaRun { it.callApi(cardUrl(saved)) }; epaBusy = false }
+                    },
+                    enabled = !epaBusy && saved.epaSlx.isNotBlank(),
+                ) { Text("Данные клиента") }
+            }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.weight(1f)) {
+                    field("Запрос поиска", epaQuery) { epaQuery = it }
+                }
+                Button(
+                    onClick = {
+                        epaBusy = true
+                        scope.launch {
+                            epaResult = epaRun {
+                                it.companySearch(saved.epaSearch, epaQuery, warmUrl = cardUrl(saved))
+                            }
+                            epaBusy = false
+                        }
+                    },
+                    enabled = !epaBusy && saved.epaSearch.isNotBlank() && epaQuery.isNotBlank(),
+                ) { Text("Искать") }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = {
+                    epaBusy = true
+                    scope.launch { epaResult = epa().fetchTokenText(); epaBusy = false }
+                }, enabled = !epaBusy) { Text("Токен EPA") }
+                Button(onClick = {
+                    epaBusy = true
+                    scope.launch { epaResult = epa().fetchTokenText(force = true); epaBusy = false }
+                }, enabled = !epaBusy) { Text("Заново") }
+                Button(onClick = {
+                    epaBusy = true
+                    scope.launch { epaResult = epaRun { it.callApi(saved.epaApi) }; epaBusy = false }
+                }, enabled = !epaBusy && saved.epaApi.isNotBlank()) { Text("Дёрнуть API") }
+            }
+            Button(onClick = {
+                epaBusy = true
+                scope.launch {
+                    epaResult = epaRun {
+                        it.companySearch(saved.epaSearch, "газпром", warmUrl = cardUrl(saved))
+                    }
+                    epaBusy = false
+                }
+            }, enabled = !epaBusy && saved.epaSearch.isNotBlank()) { Text("Тест фильтров") }
+            if (epaResult.isNotEmpty()) {
+                Text(epaResult, style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary)
+            }
 
             Text("Поиск", style = MaterialTheme.typography.titleSmall)
             switchRow("Интернет-поиск (MCP)", saved.searchEnabled) { v -> upd { it.copy(searchEnabled = v) } }
@@ -852,7 +1136,19 @@ private fun SettingsScreen(settingsRepo: SettingsRepository, buildStamp: String,
             }
             switchRow("Кольца вместо точек", saved.statusRings) { v -> upd { it.copy(statusRings = v) } }
             switchRow("Зелёная кнопка по умолчанию", saved.defaultSendToModel) { v -> upd { it.copy(defaultSendToModel = v) } }
-            switchRow("Вопрос к верху", saved.pinQuestion) { v -> upd { it.copy(pinQuestion = v) } }
+            Text("Режим вывода ответа", style = MaterialTheme.typography.titleSmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(saved.answerScrollMode == 1, { upd { it.copy(answerScrollMode = 1) } },
+                    { Text("Скролл за ответом") })
+                FilterChip(saved.answerScrollMode == 2, { upd { it.copy(answerScrollMode = 2) } },
+                    { Text("К началу ответа") })
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(saved.answerScrollMode == 3, { upd { it.copy(answerScrollMode = 3) } },
+                    { Text("Вопрос + ответ") })
+                FilterChip(saved.answerScrollMode == 4, { upd { it.copy(answerScrollMode = 4) } },
+                    { Text("Без скролла") })
+            }
             Text("Поле ввода", style = MaterialTheme.typography.titleSmall)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(saved.composerLayout == "classic", { upd { it.copy(composerLayout = "classic") } },

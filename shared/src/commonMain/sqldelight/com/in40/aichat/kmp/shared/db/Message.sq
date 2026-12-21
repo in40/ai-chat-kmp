@@ -10,6 +10,7 @@ CREATE TABLE message(
     content TEXT NOT NULL,
     createdAt INTEGER NOT NULL,
     rating INTEGER,
+    attachments TEXT,
     sessionId TEXT
 );
 
@@ -20,7 +21,7 @@ lastMessage:
 SELECT * FROM message WHERE sessionId = :sid ORDER BY createdAt DESC, id DESC LIMIT 1;
 
 insert:
-INSERT INTO message(role, content, createdAt, sessionId) VALUES (:role, :content, :createdAt, :sessionId);
+INSERT INTO message(role, content, createdAt, sessionId, attachments) VALUES (:role, :content, :createdAt, :sessionId, :attachments);
 
 lastId:
 SELECT last_insert_rowid();

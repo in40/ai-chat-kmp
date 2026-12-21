@@ -45,7 +45,18 @@ class OpenAiClient(private val http: HttpClient = defaultClient()) {
                 request.messages.forEach { m ->
                     addJsonObject {
                         put("role", m.role.wire)
-                        put("content", m.content)
+                        if (m.images.isEmpty()) put("content", m.content) else putJsonArray("content") {
+                            addJsonObject {
+                                put("type", "text")
+                                put("text", m.content)
+                            }
+                            m.images.forEach { url ->
+                                addJsonObject {
+                                    put("type", "image_url")
+                                    putJsonObject("image_url") { put("url", url) }
+                                }
+                            }
+                        }
                         m.toolCallId?.let { put("tool_call_id", it) }
                         if (m.toolCalls.isNotEmpty()) putJsonArray("tool_calls") {
                             m.toolCalls.forEach { c ->

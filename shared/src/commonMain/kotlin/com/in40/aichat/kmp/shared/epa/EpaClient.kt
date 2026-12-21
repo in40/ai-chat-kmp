@@ -98,10 +98,14 @@ class EpaClient(private val mam: MamBridge, private val settings: EpaSettings = 
         }
     }
 
-    private suspend fun obtainToken(): String {
-        cached?.let { if (it.expiresAtMs > nowMs()) return it.value }
+    /** Диагностика из настроек: получить токен и вернуть краткий итог. */
+    suspend fun fetchTokenText(force: Boolean = false): String = runCatching { obtainToken(force) }
+        .fold({ "Токен получен (${it.length} символов)" }, { "Ошибка: ${it.message ?: it.javaClass.simpleName}" })
+
+    private suspend fun obtainToken(force: Boolean = false): String {
+        if (!force) cached?.let { if (it.expiresAtMs > nowMs()) return it.value }
         return mutex.withLock {
-            cached?.let { if (it.expiresAtMs > nowMs()) return@withLock it.value }
+            if (!force) cached?.let { if (it.expiresAtMs > nowMs()) return@withLock it.value }
             val creds = mam.epaCredentials() ?: error("EPA: MAM не авторизован (нет учётных данных)")
             val token = exchange(creds.first, creds.second)
             cached = token

@@ -34,6 +34,8 @@ data class AppSettings(
     val statusRings: Boolean = false,
     /** «Вопрос к верху» при отправке (режимы прокрутки 2–4). */
     val pinQuestion: Boolean = false,
+    /** Режим вывода ответа: 1 скролл за ответом, 2 к началу ответа, 3 вопрос+ответ, 4 без скролла. */
+    val answerScrollMode: Int = 1,
     /** Компоновка поля ввода: rows | classic | longpress | chip_top | chip_inside. */
     val composerLayout: String = "chip_top",
     /** Распознанный голос сразу отправлять, не вставляя в поле. */
@@ -58,6 +60,8 @@ data class AppSettings(
     val epaApi: String = SettingsDefaults.EPA_API,
     val epaSearch: String = SettingsDefaults.EPA_SEARCH,
     val epaSlx: String = SettingsDefaults.EPA_SLX,
+    val epaClientId: String = "",
+    val epaClientSecret: String = "",
     /** Активный диалог (пусто → будет создан при первом запуске). */
     val currentSession: String = "",
 )
@@ -141,6 +145,7 @@ class SettingsRepository(private val store: SettingsStore) {
             "settings.orbSpeed" to settings.orbSpeed.toString(),
             "settings.statusRings" to b(settings.statusRings),
             "settings.pinQuestion" to b(settings.pinQuestion),
+            "settings.answerScrollMode" to settings.answerScrollMode.toString(),
             "settings.composerLayout" to settings.composerLayout,
             "settings.sttAutoSend" to b(settings.sttAutoSend),
             "settings.promptTemplates" to settings.promptTemplates.joinToString("\n"),
@@ -161,6 +166,8 @@ class SettingsRepository(private val store: SettingsStore) {
             "settings.epaApi" to settings.epaApi,
             "settings.epaSearch" to settings.epaSearch,
             "settings.epaSlx" to settings.epaSlx,
+            "settings.epaClientId" to settings.epaClientId,
+            "settings.epaClientSecret" to settings.epaClientSecret,
             "settings.currentSession" to settings.currentSession,
         )
         for ((k, v) in e) store.putString(k, v)
@@ -204,6 +211,7 @@ class SettingsRepository(private val store: SettingsStore) {
             orbSpeed = f("settings.orbSpeed", 1f),
             statusRings = bl("settings.statusRings", false),
             pinQuestion = bl("settings.pinQuestion", false),
+            answerScrollMode = i("settings.answerScrollMode", 1),
             composerLayout = s("settings.composerLayout", "chip_top"),
             sttAutoSend = bl("settings.sttAutoSend", false),
             promptTemplates = store.getString("settings.promptTemplates")
@@ -226,6 +234,8 @@ class SettingsRepository(private val store: SettingsStore) {
             epaApi = s("settings.epaApi", SettingsDefaults.EPA_API),
             epaSearch = s("settings.epaSearch", SettingsDefaults.EPA_SEARCH),
             epaSlx = s("settings.epaSlx", SettingsDefaults.EPA_SLX),
+            epaClientId = s("settings.epaClientId", ""),
+            epaClientSecret = s("settings.epaClientSecret", ""),
             currentSession = s("settings.currentSession", ""),
         )
     }

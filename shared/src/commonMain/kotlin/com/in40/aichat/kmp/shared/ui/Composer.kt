@@ -24,6 +24,19 @@ import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.FilledIconButton
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.foundation.Image
+import com.in40.aichat.kmp.shared.chat.AttachmentKind
+import com.in40.aichat.kmp.shared.chat.decodeDataUrlBitmap
+import com.in40.aichat.kmp.shared.chat.PendingAttachment
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -64,6 +77,8 @@ fun Composer(
     layout: String = "chip_top",
     sendToModel: Boolean = false,
     onToggleTarget: () -> Unit = {},
+    attachments: List<PendingAttachment> = emptyList(),
+    onRemoveAttachment: (String) -> Unit = {},
 ) {
     Surface(
         color = MaterialTheme.colorScheme.surface,
@@ -74,7 +89,52 @@ fun Composer(
             .navigationBarsPadding()
             .imePadding(),
     ) {
-        val canSend = !streaming && value.isNotBlank()
+        val canSend = !streaming && (value.isNotBlank() || attachments.isNotEmpty())
+        Column {
+            // Превью загруженных файлов над полем ввода (боевой PendingAttachmentRow).
+            if (attachments.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .widthIn(max = 560.dp)
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    attachments.forEach { pending ->
+                        Box(contentAlignment = Alignment.TopEnd) {
+                            if (pending.kind == AttachmentKind.IMAGE) {
+                                AttachmentThumb(pending.dataUrl, Modifier.size(64.dp))
+                            } else {
+                                Surface(shape = MaterialTheme.shapes.medium,
+                                    tonalElevation = 2.dp, modifier = Modifier.height(40.dp)) {
+                                    Row(
+                                        Modifier.padding(horizontal = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Icon(Icons.Filled.Description, null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(pending.name, maxLines = 1,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            modifier = Modifier.widthIn(max = 140.dp))
+                                    }
+                                }
+                            }
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.scrim.copy(alpha = 0.6f),
+                                modifier = Modifier.size(20.dp).offset(6.dp, (-6).dp)
+                                    .clickable { onRemoveAttachment(pending.id) },
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(Icons.Filled.Close, "Убрать",
+                                        tint = MaterialTheme.colorScheme.onPrimary,
+                                        modifier = Modifier.size(14.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         when (layout) {
             "classic" -> ClassicRow(value, streaming, canSend, onValueChange, onSend, onSendModel,
                 onStop, onAttach, onMic, recording, sttBusy, micAvailable)
@@ -89,8 +149,22 @@ fun Composer(
             else -> TwoRows(value, streaming, canSend, onValueChange, onSend, onSendModel,
                 onStop, onAttach, onMic, recording, sttBusy, micAvailable)
         }
+        }
     }
 }
+
+/** Миниатюра картинки из base64 `data:` (порт decodeDataUrl на Skia). */
+@Composable
+fun AttachmentThumb(dataUrl: String?, modifier: Modifier = Modifier) {
+    val bmp = remember(dataUrl) { decodeDataUrlBitmap(dataUrl) }
+    if (bmp != null) {
+        Image(bitmap = bmp, contentDescription = null,
+            contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = modifier)
+    } else {
+        Surface(modifier = modifier, color = MaterialTheme.colorScheme.surfaceVariant) {}
+    }
+}
+
 
 @Composable
 private fun AttachButton(onAttach: () -> Unit, streaming: Boolean) {

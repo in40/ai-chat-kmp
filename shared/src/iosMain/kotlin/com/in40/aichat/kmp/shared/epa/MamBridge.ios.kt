@@ -6,6 +6,12 @@ private class StubMamBridge : MamBridge {
     override suspend fun proxy(): Pair<String, Int>? = null
     override suspend fun epaCredentials(): Pair<String, String>? = null
     override suspend fun slx(): String? = null
+    override suspend fun authenticateWith(login: String, password: String, server: String, clientId: String) =
+        "MAM SDK на iOS недоступен"
+    override suspend fun checkAuthorizedText() = "MAM SDK на iOS недоступен"
+    override suspend fun startProxyText() = "MAM SDK на iOS недоступен"
+    override suspend fun stopProxyText() = "MAM SDK на iOS недоступен"
+    override suspend fun proxyStatusText() = "MAM SDK на iOS недоступен"
 }
 
 actual fun createMamBridge(): MamBridge = StubMamBridge()

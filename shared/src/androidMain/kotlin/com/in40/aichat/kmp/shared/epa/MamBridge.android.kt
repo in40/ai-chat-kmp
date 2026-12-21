@@ -9,6 +9,9 @@ import com.workspad.mamsdk.data.security.Credentials
 import com.workspad.mamsdk.errors.ProxyError
 import com.workspad.mamsdk.managers.ProxyListener
 import kotlin.concurrent.thread
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
 
 /**
  * Мост к WorksPad MAM SDK: авторизация учёткой ИФТ, локальный прокси-туннель,
@@ -88,6 +91,69 @@ private class AndroidMamBridge : MamBridge {
         if (authed) SettingsDefaults.MAM_LOGIN to SettingsDefaults.MAM_PASSWORD else null
 
     override suspend fun slx(): String? = SettingsDefaults.EPA_SLX
+
+
+    // --- диагностика для настроек -------------------------------------------------
+
+    override suspend fun authenticateWith(
+        login: String, password: String, server: String, clientId: String,
+    ): String {
+        val c = client ?: return "MAM SDK недоступен (приложение не в контейнере WorksPad)"
+        if (login.isBlank() || password.isBlank() || server.isBlank() || clientId.isBlank())
+            return "Заполните сервер, ClientID, логин и пароль"
+        return suspendCancellableCoroutine { cont ->
+            val listener = object : AuthListener {
+                override fun onSuccess() {
+                    authed = true
+                    runCatching { c.getProxyManager()?.startProxy(proxyListener) }
+                    if (cont.isActive) cont.resume("Авторизован")
+                }
+                override fun onFailure(e: Exception) {
+                    authed = false
+                    if (cont.isActive) cont.resume("Ошибка: ${e.javaClass.simpleName}: ${e.message}")
+                }
+            }
+            runCatching {
+                c.authenticate(
+                    listener,
+                    Credentials(login.trim(), password, server.trim().trimEnd('/'), clientId.trim()),
+                )
+            }.onFailure { if (cont.isActive) cont.resume("Исключение: ${it.message}") }
+        }
+    }
+
+    override suspend fun checkAuthorizedText(): String {
+        val c = client ?: return "MAM SDK недоступен"
+        return runCatching { c.checkIsUserAuthorized() }.fold(
+            onSuccess = { if (it) { authed = true; "Авторизован" } else { authed = false; "Не авторизован" } },
+            onFailure = { "Ошибка: ${it.message ?: "проверка не удалась"}" },
+        )
+    }
+
+    override suspend fun startProxyText(): String {
+        val pm = client?.getProxyManager() ?: return "MAM SDK недоступен"
+        runCatching { pm.startProxy(proxyListener) }.onFailure { return "Исключение: ${it.message}" }
+        repeat(20) {
+            delay(200)
+            if (proxyHost.isNotEmpty()) return "Прокси: $proxyHost:$proxyPort"
+        }
+        return "Запуск… (не поднялся)"
+    }
+
+    override suspend fun stopProxyText(): String {
+        val pm = client?.getProxyManager() ?: return "MAM SDK недоступен"
+        return runCatching { pm.stopProxy() }
+            .fold({ "Прокси остановлен" }, { "Ошибка: ${it.message}" })
+    }
+
+    override suspend fun proxyStatusText(): String {
+        val pm = client?.getProxyManager() ?: return "MAM SDK недоступен"
+        return runCatching { pm.isProxyRunning() }
+            .fold(
+                { if (it) "Работает${if (proxyHost.isNotEmpty()) ": $proxyHost:$proxyPort" else ""}" else "Остановлен" },
+                { "Ошибка: ${it.message}" },
+            )
+    }
 
     private companion object { const val TAG = "KmpMamBridge" }
 }
