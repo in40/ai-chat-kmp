@@ -23,6 +23,8 @@ data class AppSettings(
     val contextFallback: Boolean = true,
     /** Цель LLM-экстракции: 0 — внешняя модель, 1 — ИФТ, 2 — активный режим. */
     val extractionTarget: Int = 2,
+    /** Максимум секунд голосовой записи (тап ⏹ раньше не прерывает). */
+    val sttLimit: Int = 15,
     /** "bench" — внешняя модель напрямую; "flow" — ИФТ Langflow. */
     val llmMode: String = "bench",
     val langflowUrl: String = SettingsDefaults.LANGFLOW_URL,

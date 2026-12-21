@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -15,8 +16,22 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.ThumbDown
+import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
@@ -149,11 +164,11 @@ private fun ChatScreen(
                 if (streaming) {
                     OrbRipples(Modifier.size(34.dp), strokePulse = true)
                 }
-                TextButton(onClick = { searchOpen = !searchOpen }) { Text("🔍") }
-                TextButton(onClick = { templatesOpen = true }) { Text("📋") }
-                TextButton(onClick = { shareText(chat.transcript()) }) { Text("⤴") }
-                TextButton(onClick = { chat.clear() }) { Text("Очистить") }
-                TextButton(onClick = onOpenSettings) { Text("Настройки") }
+                IconButton(onClick = { searchOpen = !searchOpen }) { Icon(Icons.Filled.Search, "Поиск") }
+                IconButton(onClick = { templatesOpen = true }) { Icon(Icons.Filled.List, "Сценарии") }
+                IconButton(onClick = { shareText(chat.transcript()) }) { Icon(Icons.Filled.Share, "Экспорт") }
+                IconButton(onClick = { chat.clear() }) { Icon(Icons.Filled.Delete, "Очистить") }
+                IconButton(onClick = onOpenSettings) { Icon(Icons.Filled.Settings, "Настройки") }
             }
             if (searchOpen) {
                 OutlinedTextField(
@@ -180,6 +195,26 @@ private fun ChatScreen(
                     }
                 }
             }
+            if (messages.isEmpty() && streamingText.isEmpty()) {
+                // Пустой экран: орб по центру + подсказки (уходят на текущий адресат).
+                Column(
+                    modifier = Modifier.weight(1f).fillMaxWidth().padding(24.dp),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    OrbRipples(Modifier.size(140.dp))
+                    Spacer(Modifier.height(24.dp))
+                    Text("Спросите что-нибудь", style = MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.height(16.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("Ставка ЦБ сегодня", "Курс доллара", "Новости технологий").forEach { hint ->
+                            OutlinedButton(onClick = { chat.send(hint, scope, msgTarget) }) {
+                                Text(hint, style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
+                }
+            } else {
             LazyColumn(
                 modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp),
                 state = listState,
@@ -212,6 +247,7 @@ private fun ChatScreen(
                         )
                     }
                 }
+            }
             }
             error?.let {
                 Text("⚠ $it", color = MaterialTheme.colorScheme.error,
@@ -262,7 +298,9 @@ private fun ChatScreen(
                                 } else {
                                     recording = true
                                     scope.launch {
-                                        val wav = withContext(Dispatchers.Default) { recorder.record(15) }
+                                        val wav = withContext(Dispatchers.Default) {
+                                            recorder.record(settingsRepo.settings.value.sttLimit)
+                                        }
                                         recording = false
                                         if (wav.isNotEmpty()) {
                                             transcribing = true
@@ -281,7 +319,10 @@ private fun ChatScreen(
                                 }
                             },
                         ) {
-                            Text(if (recording) "⏹" else "🎙", Modifier.padding(10.dp))
+                            Icon(
+                                if (recording) Icons.Filled.Stop else Icons.Filled.Mic,
+                                "Микрофон", Modifier.padding(10.dp),
+                            )
                         }
                     }
                 } else null,
@@ -291,14 +332,14 @@ private fun ChatScreen(
                             shape = CircleShape,
                             color = MaterialTheme.colorScheme.error,
                             onClick = { chat.stopStreaming() },
-                        ) { Text("⏹", Modifier.padding(10.dp), color = Color.White) }
+                        ) { Icon(Icons.Filled.Stop, "Стоп", Modifier.padding(10.dp), tint = Color.White) }
                     } else {
                         Surface(
                             shape = CircleShape,
                             color = targetColor,
                             enabled = input.isNotBlank() && !recording,
                             onClick = { chat.send(input, scope, msgTarget); input = "" },
-                        ) { Text("➤", Modifier.padding(10.dp), color = Color.White) }
+                        ) { Icon(Icons.Filled.Send, "Отправить", Modifier.padding(10.dp), tint = Color.White) }
                     }
                 },
                 keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
@@ -385,12 +426,16 @@ private fun MessageRow(
                 }
             }
             if (!isUser && message.id != null) {
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TextButton(onClick = { onRate(1) }) {
-                        Text(if (message.rating == 1L) "👍✅" else "👍")
+                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    IconButton(onClick = { onRate(1) }, modifier = Modifier.size(40.dp)) {
+                        Icon(Icons.Filled.ThumbUp, "Полезно", modifier = Modifier.size(18.dp),
+                            tint = if (message.rating == 1L) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.outline)
                     }
-                    TextButton(onClick = { onRate(-1) }) {
-                        Text(if (message.rating == -1L) "👎✅" else "👎")
+                    IconButton(onClick = { onRate(-1) }, modifier = Modifier.size(40.dp)) {
+                        Icon(Icons.Filled.ThumbDown, "Не полезно", modifier = Modifier.size(18.dp),
+                            tint = if (message.rating == -1L) MaterialTheme.colorScheme.error
+                            else MaterialTheme.colorScheme.outline)
                     }
                     TextButton(onClick = { clipboard.setText(AnnotatedString(message.content)) }) {
                         Text("⧉", style = MaterialTheme.typography.labelSmall)
@@ -428,6 +473,7 @@ private fun SettingsScreen(settingsRepo: SettingsRepository, onBack: () -> Unit)
                 Spacer(Modifier.weight(1f))
                 TextButton(onClick = onBack) { Text("← Чат") }
             }
+            Text("Модель", style = MaterialTheme.typography.titleSmall)
             OutlinedTextField(
                 value = baseUrl, onValueChange = { baseUrl = it },
                 label = { Text("Сервер (baseUrl)") }, singleLine = true,
@@ -443,6 +489,7 @@ private fun SettingsScreen(settingsRepo: SettingsRepository, onBack: () -> Unit)
                 label = { Text("Модель") }, singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
+            Text("Речь", style = MaterialTheme.typography.titleSmall)
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -475,6 +522,7 @@ private fun SettingsScreen(settingsRepo: SettingsRepository, onBack: () -> Unit)
                 )
                 Text("Вопрос к верху")
             }
+            Text("Сценарии", style = MaterialTheme.typography.titleSmall)
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
