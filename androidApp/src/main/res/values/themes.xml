@@ -1,14 +1,18 @@
 <resources>
     <color name="status_bar">#FFFFFF</color>
+    <color name="vtb_blue">#FF009FE3</color>
     <style name="Theme.AiChatKmp" parent="@android:style/Theme.Material.Light.NoActionBar">
         <item name="android:statusBarColor">@color/status_bar</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:navigationBarColor">@color/status_bar</item>
         <item name="android:windowLightNavigationBar">true</item>
         <item name="android:windowBackground">@android:color/white</item>
+        <!-- Системный сплэш API 31+: голубой фон ВТБ, иконка-леопард. -->
+        <item name="android:windowSplashScreenBackground">@color/vtb_blue</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/app_icon_foreground</item>
     </style>
     <style name="Theme.AiChatKmp.Splash" parent="Theme.SplashScreen">
-        <item name="windowSplashScreenBackground">@color/status_bar</item>
+        <item name="windowSplashScreenBackground">@color/vtb_blue</item>
         <item name="windowSplashScreenAnimatedIcon">@drawable/app_icon_foreground</item>
         <item name="postSplashScreenTheme">@style/Theme.AiChatKmp</item>
     </style>
