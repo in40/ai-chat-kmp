@@ -151,6 +151,7 @@ private fun ChatScreen(
     val messages by chat.messages.collectAsState()
     val streamingText by chat.streamingText.collectAsState()
     val streaming by chat.streaming.collectAsState()
+    val status by chat.status.collectAsState()
     val error by chat.error.collectAsState()
     val dialogId by chat.dialog.collectAsState()
     var input by remember { mutableStateOf("") }
@@ -463,7 +464,7 @@ private fun ChatScreen(
                             TypingDots(Modifier.size(30.dp), color = MaterialTheme.colorScheme.primary)
                         }
                         Text(
-                            "Генерирую…",
+                            status ?: "Генерирую…",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(start = 8.dp),
@@ -476,15 +477,10 @@ private fun ChatScreen(
 
     if (templatesOpen) {
         val tpls = settingsRepo.settings.value.promptTemplates
-        var slotMap by remember { mutableStateOf(chat.slots()) }
-        var slotsBusy by remember { mutableStateOf(false) }
-        LaunchedEffect(templatesOpen) {
-            if (settingsRepo.settings.value.contextExtractionMode >= 2) {
-                slotsBusy = true
-                slotMap = runCatching { chat.slotsLlm() }.getOrDefault(slotMap)
-                slotsBusy = false
-            }
-        }
+        val slotMap by chat.slotInfo.collectAsState()
+        val slotsBusy by chat.slotsBusy.collectAsState()
+        val slotsNote by chat.slotsNote.collectAsState()
+        LaunchedEffect(templatesOpen) { chat.refreshSlots(scope) }
         AlertDialog(
             onDismissRequest = { templatesOpen = false },
             title = { Text("Сценарии") },
@@ -503,6 +499,13 @@ private fun ChatScreen(
                             "Уточняем по модели…",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    slotsNote?.let { note ->
+                        Text(
+                            "Экстракция: $note",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                     // Список скроллится, если сценариев много и они не влезают.

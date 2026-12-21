@@ -6,12 +6,14 @@ import com.in40.aichat.kmp.shared.epa.EpaClient
 import com.in40.aichat.kmp.shared.epa.MamBridge
 import com.in40.aichat.kmp.shared.epa.createMamBridge
 import com.in40.aichat.kmp.shared.net.ChatEvent
+import com.in40.aichat.kmp.shared.net.IftFrontendTools
 import com.in40.aichat.kmp.shared.net.ChatMessage
 import com.in40.aichat.kmp.shared.net.ChatRequest
 import com.in40.aichat.kmp.shared.net.LangflowClient
 import com.in40.aichat.kmp.shared.net.OpenAiClient
 import com.in40.aichat.kmp.shared.net.Role
 import com.in40.aichat.kmp.shared.net.ToolCall
+import com.in40.aichat.kmp.shared.settings.AppSettings
 import com.in40.aichat.kmp.shared.settings.SettingsRepository
 import com.in40.aichat.kmp.shared.settings.SettingsDefaults
 import com.in40.aichat.kmp.shared.tools.McpToolClient
@@ -119,6 +121,15 @@ class ChatController(
 
     // --- слоты сценариев -------------------------------------------------------
 
+    private val _slotInfo = MutableStateFlow<Map<String, String>>(emptyMap())
+    val slotInfo: StateFlow<Map<String, String>> = _slotInfo.asStateFlow()
+    private val _slotsBusy = MutableStateFlow(false)
+    val slotsBusy: StateFlow<Boolean> = _slotsBusy.asStateFlow()
+    private val _slotsNote = MutableStateFlow<String?>(null)
+    val slotsNote: StateFlow<String?> = _slotsNote.asStateFlow()
+    private val _status = MutableStateFlow<String?>(null)
+    val status: StateFlow<String?> = _status.asStateFlow()
+
     private var slotCacheKey = ""
     private var slotCache: Map<String, String> = emptyMap()
 
@@ -129,32 +140,50 @@ class ChatController(
         }
     }
 
-    /** Слой A: regex-извлечение из истории (кэш по числу сообщений). */
-    fun slots(): Map<String, String> {
+    /**
+     * Пересчитать слоты для окна «Сценарии» (порт боевого refreshSlots):
+     * режим 1 — только regex, 2 — только модель, 3 — regex + дозаполнение моделью.
+     */
+    fun refreshSlots(scope: CoroutineScope) {
         val s = settingsRepo.settings.value
-        if (s.contextExtractionMode == 0 || s.contextExtractionMode == 2) return emptyMap()
-        val key = _messages.value.size.toString()
-        if (key != slotCacheKey) {
-            slotCache = ContextExtractor.extract(_messages.value.map { it.content })
-            slotCacheKey = key
+        if (s.contextExtractionMode == 0) {
+            _slotInfo.value = emptyMap(); _slotsBusy.value = false; return
         }
-        return slotCache
+        val key = _dialog.value + ":" + _messages.value.size
+        if (key == slotCacheKey) {
+            _slotInfo.value = slotCache; _slotsBusy.value = false; return
+        }
+        scope.launch {
+            val msgs = _messages.value
+            val regex = if (s.contextExtractionMode == 2) emptyMap()
+            else ContextExtractor.extract(msgs.map { it.content })
+            _slotInfo.value = regex
+            if (s.contextExtractionMode < 2) {
+                slotCacheKey = key; slotCache = regex
+                _slotsBusy.value = false
+                return@launch
+            }
+            _slotsBusy.value = true
+            val (llm, note) = extractWithModel(s, msgs)
+            val merged = regex + llm.filterKeys { it !in regex }
+            slotCacheKey = key; slotCache = merged
+            _slotInfo.value = merged; _slotsBusy.value = false; _slotsNote.value = note
+        }
     }
 
-    /** Слой B: дозаполнить слоты одним запросом к модели (цель — по настройке). */
-    suspend fun slotsLlm(): Map<String, String> {
-        val base = slots()
-        val s = settingsRepo.settings.value
-        if (s.contextExtractionMode < 2) return base
-        val dialogText = _messages.value.takeLast(20).joinToString("\n") {
+    /** Слой B: один запрос «верни JSON с сущностями»; цель — по настройке extractionTarget. */
+    private suspend fun extractWithModel(
+        s: AppSettings, msgs: List<UiMessage>,
+    ): Pair<Map<String, String>, String> {
+        val dialogText = msgs.takeLast(20).joinToString("\n") {
             (if (it.role == Role.USER) "Клиент: " else "Модель: ") + it.content.take(500)
         }
         val prompt = "Извлеки из диалога сущности и верни ТОЛЬКО JSON вида " +
             "{\"client\":\"...\",\"company\":\"...\",\"inn\":\"...\",\"date\":\"...\",\"slx\":\"...\"}. " +
             "Если сущности нет — пропусти ключ. Диалог:\n$dialogText"
+        val useFlow = when (s.extractionTarget) { 0 -> false; 1 -> true; else -> s.llmMode == "flow" }
         val sb = StringBuilder()
-        val useFlow = s.extractionTarget == 1 || (s.extractionTarget == 2 && s.llmMode == "flow")
-        runCatching {
+        val outcome = runCatching {
             kotlinx.coroutines.withTimeout(s.extractionTimeoutSec * 1000L) {
                 if (useFlow) {
                     sb.append(LangflowClient().run(s.langflowUrl, s.langflowKey, s.langflowFlowId, prompt, session))
@@ -165,15 +194,18 @@ class ChatController(
                 }
             }
         }
-        val llm = ContextExtractor.parseSlotsJson(sb.toString())
-        return base + llm.filterKeys { it !in base }
+        val note = outcome.fold(
+            onSuccess = { "модель (${if (useFlow) "ИФТ" else "внешняя"})" },
+            onFailure = { "сбой: ${it.message?.take(60) ?: it.javaClass.simpleName}" },
+        )
+        return ContextExtractor.parseSlotsJson(sb.toString()) to note
     }
 
     /** Подстановка слотов из контекста диалога (не из настроек) с учётом слоя D. */
     fun fillTemplate(body: String): String {
         val s = settingsRepo.settings.value
-        return if (s.contextFallback) ContextExtractor.fillWithFallback(body, slots())
-        else ContextExtractor.fill(body, slots())
+        return if (s.contextFallback) ContextExtractor.fillWithFallback(body, _slotInfo.value)
+        else ContextExtractor.fill(body, _slotInfo.value)
     }
 
     private var job: kotlinx.coroutines.Job? = null
@@ -182,6 +214,7 @@ class ChatController(
         val trimmed = text.trim()
         if (trimmed.isEmpty() || _streaming.value) return
         _error.value = null
+        _status.value = null
         val sid = _dialog.value
         val userId = chatRepo.insertAndId(sid, Role.USER, trimmed)
         // Заголовок диалога — первый вопрос (как в бою).
@@ -199,20 +232,23 @@ class ChatController(
                 add(ChatMessage(Role.SYSTEM, s.systemPrompt))
                 chatRepo.history(sid).forEach { add(ChatMessage(it.role, it.content)) }
             }
+            val mcp = McpToolClient(s.mcpUrl, s.mcpKey)
+            val epa = EpaClient(
+                mam,
+                EpaClient.EpaSettings(baseUrl = s.epaBase, tokenBase = s.epaTokenBase),
+            )
+            val dispatcher = ToolDispatcher(mcp, epa, s.epaApi, s.epaSearch, s.epaSlx)
+            val toolDefs = ToolRegistry.forSettings(s.searchEnabled, mam.available)
             if (mode == "flow") {
-                // ИФТ: один запрос в Langflow flow, без tool-цикла и стрима.
+                // ИФТ: Frontend Tools поверх Langflow-флоу (tool-цикл ≤5 раундов).
                 runCatching {
-                    LangflowClient().run(s.langflowUrl, s.langflowKey, s.langflowFlowId, trimmed, session)
+                    IftFrontendTools(LangflowClient(), dispatcher).run(
+                        s.langflowUrl, s.langflowKey, s.langflowFlowId, session,
+                        trimmed, toolDefs, { status -> _status.value = status },
+                    )
                 }.onSuccess { _streamingText.value = it; ttsHooks?.onDelta(it) }
                     .onFailure { _error.value = it.message }
             } else {
-                val mcp = McpToolClient(s.mcpUrl, s.mcpKey)
-                val epa = EpaClient(
-                    mam,
-                    EpaClient.EpaSettings(baseUrl = s.epaBase, tokenBase = s.epaTokenBase),
-                )
-                val dispatcher = ToolDispatcher(mcp, epa, s.epaApi, s.epaSearch, s.epaSlx)
-                val toolDefs = ToolRegistry.forSettings(s.searchEnabled, mam.available)
                 var round = 0
                 while (round < 4) {
                     round++
@@ -256,6 +292,7 @@ class ChatController(
                 _messages.update { it + UiMessage(assistantId, Role.ASSISTANT, answer) }
             }
             _streamingText.value = ""
+            _status.value = null
             _streaming.value = false
         }
     }

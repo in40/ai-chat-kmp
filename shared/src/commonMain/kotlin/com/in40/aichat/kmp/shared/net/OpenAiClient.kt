@@ -138,6 +138,9 @@ class OpenAiClient(private val http: HttpClient = defaultClient()) {
             }
         }
 
+        /** Клиент для пиннуемых тест-хостов ВТБ (самоподписанный K8s-сертификат). */
+        fun pinnedClient(): HttpClient = pinnedHttpClient()
+
         private fun JsonObject.optJsonObject(key: String): JsonObject? = this[key] as? JsonObject
         private fun JsonObject.optJsonArray(key: String): kotlinx.serialization.json.JsonArray? =
             this[key] as? kotlinx.serialization.json.JsonArray

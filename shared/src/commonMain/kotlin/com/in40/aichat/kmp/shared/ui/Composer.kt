@@ -301,7 +301,7 @@ private fun ChipPillRow(
             value = value,
             onValueChange = onValueChange,
             modifier = Modifier.fillMaxWidth(),
-            placeholder = { Text("Спросите что угодно…") },
+            placeholder = { Text("Сообщение…") },
             maxLines = 6,
             shape = MaterialTheme.shapes.extraLarge,
             leadingIcon = {

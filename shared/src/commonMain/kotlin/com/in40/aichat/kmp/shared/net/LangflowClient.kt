@@ -31,7 +31,8 @@ class LangflowClient(private val http: HttpClient = OpenAiClient.defaultClient()
             put("input_type", "chat")
             put("output_type", "chat")
         }
-        val resp = http.post(url) {
+        val client = if (isPinHost(url)) OpenAiClient.pinnedClient() else http
+        val resp = client.post(url) {
             contentType(ContentType.Application.Json)
             header("x-api-key", apiKey)
             header("Authorization", "Bearer $apiKey")

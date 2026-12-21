@@ -30,11 +30,21 @@ private class AndroidRecorder : AudioRecorder {
             val out = ByteArrayOutputStream()
             val buf = ByteArray(3200) // 100 мс
             val deadline = SystemClock.elapsedRealtime() + maxSeconds * 1000L
+            val vad = Vad()
+            var noSpeech = false
             while (!cancelled && SystemClock.elapsedRealtime() < deadline) {
                 val n = rec.read(buf, 0, buf.size)
-                if (n > 0) out.write(buf, 0, n)
+                if (n > 0) {
+                    out.write(buf, 0, n)
+                    when (vad.feed(rmsPcm16(buf, n))) {
+                        Vad.Event.STOP -> break        // 1.2 с тишины — конец фразы
+                        Vad.Event.NO_SPEECH -> { noSpeech = true; break }
+                        else -> Unit
+                    }
+                }
             }
             runCatching { rec.stop() }
+            if (cancelled || noSpeech) return ByteArray(0)
             val pcm = out.toByteArray()
             if (pcm.isEmpty()) ByteArray(0) else wavWrap(pcm)
         } finally {

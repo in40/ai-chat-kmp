@@ -34,9 +34,9 @@ class ToolDispatcher(
     }
 
     private suspend fun epaSearch(argumentsJson: String): String {
-        val q = arg(argumentsJson, "searchText") ?: error("epa_search: нет searchText")
-        val url = "$epaSearchUrl?searchText=${q.encodeURLParameter()}&page=0&size=20&cutIds=1"
-        val (code, text) = epa.callApi(url)
+        val q = arg(argumentsJson, "searchText") ?: return "epa_search: пустой запрос"
+        // Боевой контракт: шаблон {q} + Bearer Jwt (греем карточкой клиента).
+        val (code, text) = epa.companySearch(epaSearchUrl, q, warmUrl = "$epaApi?slxid=$defaultSlx&vtb_orgid=0")
         return if (code in 200..299) text else "EPA HTTP $code: ${text.take(200)}"
     }
 
