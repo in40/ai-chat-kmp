@@ -29,11 +29,11 @@ data class AppSettings(
     /** Кнопка отправки по умолчанию: false — синяя (ИФТ-флоу), true — зелёная (модель). */
     val defaultSendToModel: Boolean = false,
     val ttsVoice: String = "irina",
-    val ttsAuto: Boolean = true,
+    val ttsAuto: Boolean = false,
     val ttsSpeed: Float = 1f,
     val orbSpeed: Float = 1f,
     /** true — кольца статуса вместо точек. */
-    val statusRings: Boolean = false,
+    val statusRings: Boolean = true,
     /** «Вопрос к верху» при отправке (режимы прокрутки 2–4). */
     val pinQuestion: Boolean = false,
     /** Режим вывода ответа: 1 скролл за ответом, 2 к началу ответа, 3 вопрос+ответ, 4 без скролла. */
@@ -252,10 +252,10 @@ class SettingsRepository(private val store: SettingsStore) {
             voiceMaxSeconds = i("settings.voiceMaxSeconds", 60),
             defaultSendToModel = bl("settings.defaultSendToModel", false),
             ttsVoice = s("settings.ttsVoice", "irina"),
-            ttsAuto = bl("settings.ttsAuto", true),
+            ttsAuto = bl("settings.ttsAuto", false),
             ttsSpeed = f("settings.ttsSpeed", 1f),
             orbSpeed = f("settings.orbSpeed", 1f),
-            statusRings = bl("settings.statusRings", false),
+            statusRings = bl("settings.statusRings", true),
             pinQuestion = bl("settings.pinQuestion", false),
             answerScrollMode = i("settings.answerScrollMode", 1),
             composerLayout = s("settings.composerLayout", "chip_top"),

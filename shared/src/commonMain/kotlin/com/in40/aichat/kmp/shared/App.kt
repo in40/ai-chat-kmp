@@ -1181,10 +1181,13 @@ private fun SettingsScreen(
             field("URL", saved.langflowUrl) { v -> upd { s -> s.copy(langflowUrl = v) } }
             field("API key", saved.langflowKey) { v -> upd { s -> s.copy(langflowKey = v) } }
             field("Flow ID", saved.langflowFlowId) { v -> upd { s -> s.copy(langflowFlowId = v) } }
-            pick("Кнопка отправки по умолчанию:", listOf(
-                (if (!saved.defaultSendToModel) "ИФТ ✓" else "ИФТ") to { upd { it.copy(defaultSendToModel = false) } },
-                (if (saved.defaultSendToModel) "Модель ✓" else "Модель") to { upd { it.copy(defaultSendToModel = true) } },
-            ))
+            Text("Кнопка отправки по умолчанию", style = MaterialTheme.typography.titleSmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(!saved.defaultSendToModel, { upd { it.copy(defaultSendToModel = false) } },
+                    { Text("Синяя — ИФТ-флоу") })
+                FilterChip(saved.defaultSendToModel, { upd { it.copy(defaultSendToModel = true) } },
+                    { Text("Зелёная — модель") })
+            }
 
             Text("EPA (ИФТ)", style = MaterialTheme.typography.titleSmall)
             field("EPA base URL", saved.epaBase) { v -> upd { s -> s.copy(epaBase = v) } }
