@@ -113,11 +113,12 @@ object SettingsDefaults {
                 ),
                 com.in40.aichat.kmp.shared.automation.AutoStep.Dashboard(
                     "report",
-                    "Собери справку-дашборд по клиенту «{company}». Карточка клиента (JSON): {card}. " +
-                        "Найденные компании: {find}. Новости: {news}. " +
-                        "В kpi — slxId, статус/сегмент клиента, дата последних изменений (если есть в карточке); " +
-                        "в таблицу — продукты клиента (если есть); в news — заголовки, даты и ссылки новостей; " +
-                        "в summary — 2-3 вывода для клиентского менеджера.",
+                    sections = listOf(
+                        com.in40.aichat.kmp.shared.automation.AutoSection("Найденные компании", "{find}"),
+                        com.in40.aichat.kmp.shared.automation.AutoSection("Карточка клиента", "{card}"),
+                        com.in40.aichat.kmp.shared.automation.AutoSection("Новости", "{news}"),
+                    ),
+                    summary = "Клиент «{company}». Карточка: {card}. Новости: {news}.",
                 ),
             ),
         ),

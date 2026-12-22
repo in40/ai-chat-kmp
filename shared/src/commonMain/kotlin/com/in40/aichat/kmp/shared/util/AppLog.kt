@@ -25,8 +25,12 @@ object AppLog {
             .toLocalDateTime(kotlinx.datetime.TimeZone.currentSystemDefault())
         val line = "%02d:%02d:%02d %s".format(stamp.hour, stamp.minute, stamp.second, msg)
         _lines.value = (_lines.value + line).takeLast(MAX_LINES)
+        platformLog(line)
         logcatMirror?.invoke(line)
     }
 
     fun clear() { _lines.value = emptyList() }
 }
+
+/** Зеркало лога в системный logcat (adb) — actual по платформам. */
+expect fun platformLog(line: String)

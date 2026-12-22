@@ -29,14 +29,24 @@ data class AutomationPlan(
 
 data class AutoParam(val name: String, val label: String, val default: String = "")
 
+data class AutoSection(val title: String, val from: String)
+
 sealed interface AutoStep {
     val id: String
     /** Вызов инструмента ToolDispatcher (search_companies / get_client_data / internet_search…). */
     data class Tool(override val id: String, val tool: String, val args: Map<String, String>) : AutoStep
     /** Промежуточный LLM-шаг: текст в контекст (например, выделение slxId из ответа). */
     data class Llm(override val id: String, val prompt: String) : AutoStep
-    /** Финальный шаг: модель возвращает JSON дашборда, приложение рендерит HTML. */
-    data class Dashboard(override val id: String, val prompt: String) : AutoStep
+    /**
+     * Финальный шаг — дашборд. Данные в секции раскладывает ПРИЛОЖЕНИЕ
+     * (детерминированно, по явным ссылкам {step}/{step.ключ}); модель опционально
+     * пишет только краткий вывод (summary). Модель не решает, что куда класть.
+     */
+    data class Dashboard(
+        override val id: String,
+        val sections: List<AutoSection>,
+        val summary: String = "",
+    ) : AutoStep
 }
 
 object AutomationCodec {
@@ -53,7 +63,9 @@ object AutomationCodec {
                 is AutoStep.Tool -> """{"id":${quote(s.id)},"tool":${quote(s.tool)},"args":{""" +
                     s.args.entries.joinToString(",") { (k, v) -> "${quote(k)}:${quote(v)}" } + "}}"
                 is AutoStep.Llm -> """{"id":${quote(s.id)},"llm":${quote(s.prompt)}}"""
-                is AutoStep.Dashboard -> """{"id":${quote(s.id)},"dashboard":${quote(s.prompt)}}"""
+                is AutoStep.Dashboard -> """{"id":${quote(s.id)},"dashboard":{"sections":[""" +
+                    s.sections.joinToString(",") { """{"title":${quote(it.title)},"from":${quote(it.from)}}""" } +
+                    """],"summary":${quote(s.summary)}}}"""
             }
         })
         append("]}")
@@ -81,7 +93,22 @@ object AutomationCodec {
                         .mapValues { (_, v) -> (v as? JsonPrimitive)?.contentOrNull.orEmpty() },
                 )
                 s.containsKey("llm") -> AutoStep.Llm(id, (s["llm"] as? JsonPrimitive)?.contentOrNull.orEmpty())
-                s.containsKey("dashboard") -> AutoStep.Dashboard(id, (s["dashboard"] as? JsonPrimitive)?.contentOrNull.orEmpty())
+                s.containsKey("dashboard") -> {
+                    val d = s["dashboard"]
+                    if (d is JsonObject) {
+                        val sections = (d["sections"] as? JsonArray ?: JsonArray(emptyList())).mapNotNull { e ->
+                            val so = e as? JsonObject ?: return@mapNotNull null
+                            AutoSection(
+                                (so["title"] as? JsonPrimitive)?.contentOrNull.orEmpty(),
+                                (so["from"] as? JsonPrimitive)?.contentOrNull.orEmpty(),
+                            )
+                        }
+                        AutoStep.Dashboard(id, sections, (d["summary"] as? JsonPrimitive)?.contentOrNull.orEmpty())
+                    } else {
+                        // старая строковая форма → одна секция со всем шагом целиком
+                        AutoStep.Dashboard(id, listOf(AutoSection("Данные", "{id}".replace("id", id))))
+                    }
+                }
                 else -> null
             }
         }
@@ -160,62 +187,62 @@ object TemplateResolver {
  *  "news":[{"title","date","url","snippet"}],"summary"}.
  */
 object DashboardHtml {
-    fun render(dataJson: String): String? = runCatching {
-        val o = Json { ignoreUnknownKeys = true }.parseToJsonElement(dataJson).jsonObject
-        val title = o.str("title").orEmpty().ifBlank { "Дашборд" }
-        val kpis = (o["kpis"] as? JsonArray)?.map {
-            val k = it.jsonObject; (k.str("label") to k.str("value"))
-        }.orEmpty()
-        val table = o["table"]?.jsonObject
-        val headers = (table?.get("headers") as? JsonArray)?.map { it.jsonPrimitive.content }.orEmpty()
-        val rows = (table?.get("rows") as? JsonArray)?.map { r ->
-            (r.jsonArray).map { it.jsonPrimitive.contentOrNull.orEmpty() }
-        }.orEmpty()
-        val news = (o["news"] as? JsonArray)?.map {
-            val n = it.jsonObject
-            Triple(n.str("title").orEmpty(), (n.str("date") ?: "") + (n.str("url")?.let { u -> " — $u" } ?: ""), n.str("snippet").orEmpty())
-        }.orEmpty()
-        val summary = o.str("summary").orEmpty()
-
-        buildString {
-            append("<!DOCTYPE html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>")
-            append("<style>")
-            append("body{font-family:system-ui,sans-serif;margin:0;background:#f4f6fa;color:#1a1a2e}")
-            append(".wrap{max-width:760px;margin:0 auto;padding:16px}")
-            append("h1{font-size:22px;color:#003d7a}.card{background:#fff;border-radius:12px;padding:14px;margin:10px 0;box-shadow:0 1px 4px rgba(0,0,0,.08)}")
-            append(".kpis{display:flex;flex-wrap:wrap;gap:10px}.kpi{flex:1 1 30%;min-width:120px;background:#fff;border-left:4px solid #1e88e5;border-radius:8px;padding:10px}")
-            append(".kpi b{display:block;font-size:18px;color:#003d7a}.kpi span{font-size:12px;color:#666}")
-            append("table{border-collapse:collapse;width:100%;font-size:13px}th,td{border:1px solid #dde3ec;padding:6px 8px;text-align:left}th{background:#eef3fa}")
-            append(".news .n{border-bottom:1px solid #eee;padding:8px 0}.news .n:last-child{border:none}")
-            append(".news .t{font-weight:600}.news .d{font-size:12px;color:#666}.news .s{font-size:13px;color:#333}")
-            append(".sum{white-space:pre-wrap;font-size:14px}</style></head><body><div class='wrap'>")
-            append("<h1>").append(esc(title)).append("</h1>")
-            if (kpis.isNotEmpty()) {
-                append("<div class='kpis'>")
-                kpis.forEach { (l, v) -> append("<div class='kpi'><b>").append(esc(v ?: "")).append("</b><span>").append(esc(l ?: "")).append("</span></div>") }
-                append("</div>")
-            }
-            if (headers.isNotEmpty() && rows.isNotEmpty()) {
-                append("<div class='card'><table><tr>")
-                headers.forEach { append("<th>").append(esc(it)).append("</th>") }
-                append("</tr>")
-                rows.forEach { r -> append("<tr>"); r.forEach { append("<td>").append(esc(it)).append("</td>") }; append("</tr>") }
-                append("</table></div>")
-            }
-            if (news.isNotEmpty()) {
-                append("<div class='card news'>")
-                news.forEach { (t, d, s) ->
-                    append("<div class='n'><div class='t'>").append(esc(t)).append("</div>")
-                    append("<div class='d'>").append(esc(d)).append("</div>")
-                    if (s.isNotBlank()) append("<div class='s'>").append(esc(s)).append("</div>")
-                    append("</div>")
-                }
-                append("</div>")
-            }
-            if (summary.isNotBlank()) append("<div class='card sum'>").append(esc(summary)).append("</div>")
-            append("</div></body></html>")
+    /** Секция: заголовок + значение (JSON-массив/объект/произвольный текст). */
+    fun render(title: String, sections: List<Pair<String, String>>, summary: String): String = buildString {
+        append("<!DOCTYPE html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>")
+        append("<style>")
+        append("body{font-family:system-ui,sans-serif;margin:0;background:#f4f6fa;color:#1a1a2e}")
+        append(".wrap{max-width:760px;margin:0 auto;padding:16px}")
+        append("h1{font-size:22px;color:#003d7a}h2{font-size:15px;color:#003d7a;margin:0 0 8px}")
+        append(".card{background:#fff;border-radius:12px;padding:14px;margin:10px 0;box-shadow:0 1px 4px rgba(0,0,0,.08)}")
+        append("table{border-collapse:collapse;width:100%;font-size:13px}th,td{border:1px solid #dde3ec;padding:6px 8px;text-align:left;vertical-align:top}th{background:#eef3fa}")
+        append("pre{white-space:pre-wrap;word-break:break-word;font-size:12px;margin:0}")
+        append(".sum{border-left:4px solid #1e88e5}")
+        append("</style></head><body><div class='wrap'>")
+        append("<h1>").append(esc(title)).append("</h1>")
+        for ((secTitle, raw) in sections) {
+            append("<div class='card'><h2>").append(esc(secTitle)).append("</h2>")
+            append(renderValue(raw))
+            append("</div>")
         }
-    }.getOrNull()
+        if (summary.isNotBlank()) append("<div class='card sum'><h2>Вывод</h2><pre>").append(esc(summary)).append("</pre></div>")
+        append("</div></body></html>")
+    }
+
+    private fun renderValue(raw: String): String {
+        val el = runCatching { Json.parseToJsonElement(raw.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim()) }.getOrNull()
+        when (el) {
+            is JsonArray -> {
+                val objs = el.mapNotNull { it as? JsonObject }
+                if (objs.isNotEmpty()) {
+                    val headers = objs.flatMap { it.keys }.distinct()
+                    val sb = StringBuilder("<table><tr>")
+                    headers.forEach { sb.append("<th>").append(esc(it)).append("</th>") }
+                    sb.append("</tr>")
+                    objs.forEach { o ->
+                        sb.append("<tr>")
+                        headers.forEach { h -> sb.append("<td>").append(esc(o.str(h).orEmpty())).append("</td>") }
+                        sb.append("</tr>")
+                    }
+                    return sb.append("</table>").toString()
+                }
+                val sb = StringBuilder("<table>")
+                el.forEach { v -> sb.append("<tr><td>").append(esc(plain(v))).append("</td></tr>") }
+                return sb.append("</table>").toString()
+            }
+            is JsonObject -> {
+                val sb = StringBuilder("<table>")
+                el.forEach { (k, v) -> sb.append("<tr><th>").append(esc(k)).append("</th><td>").append(esc(plain(v))).append("</td></tr>") }
+                return sb.append("</table>").toString()
+            }
+            else -> return "<pre>" + esc(raw) + "</pre>"
+        }
+    }
+
+    private fun plain(v: kotlinx.serialization.json.JsonElement): String = when (v) {
+        is JsonPrimitive -> v.contentOrNull ?: v.content
+        else -> v.toString()
+    }
 
     private fun JsonObject.str(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
 

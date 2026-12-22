@@ -196,7 +196,7 @@ class ChatController(
                     sb.append(LangflowClient().run(s.langflowUrl, s.langflowKey, s.langflowFlowId, prompt, session))
                 } else {
                     client.streamChat(
-                        ChatRequest(s.baseUrl, s.apiKey, s.model, listOf(ChatMessage(Role.USER, prompt)), maxTokens = 200)
+                        ChatRequest(s.baseUrl, s.apiKey, s.model, listOf(ChatMessage(Role.USER, prompt)), maxTokens = s.maxTokens)
                     ).collect { ev -> if (ev is ChatEvent.Content) sb.append(ev.text) }
                 }
             }
@@ -370,7 +370,7 @@ class ChatController(
 {"title":"название","executor":"flow|model|active","params":[{"name":"latynica","label":"подпись","default":""}],
 "steps":[{"id":"s1","tool":"search_companies","args":{"query":"{latynica}"}},
 {"id":"s2","tool":"get_client_data","args":{"slxId":"{s1.slxId}"}},
-{"id":"itog","dashboard":"промпт сборки итога с подстановками {s1} {s2}"}]}
+{"id":"itog","dashboard":{"sections":[{"title":"подпись","from":"{s2}"},{"title":"ещё","from":"{s1}"}],"summary":"промпт краткого вывода (можно пустая строка)"}}]}
 Последний шаг — dashboard. Подстановки: {param}, {shag}, {shag.klyuch}."""
         return runCatching {
             val sb = StringBuilder()

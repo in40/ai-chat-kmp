@@ -48,21 +48,19 @@ class AutomationExecutor(
                         log += "$tag llm: ${out.length} символов"
                     }
                     is AutoStep.Dashboard -> {
-                        onProgress("$tag: сборка дашборда (модель)…")
-                        val prompt = TemplateResolver.resolve(step.prompt, vars, ::extractFrom) +
-                            "\n\nОтветь СТРОГО один JSON без пояснений и без markdown-обёртки по схеме:" +
-                            """{"title":"заголовок","kpis":[{"label":"подпись","value":"значение"}],""" +
-                            """"table":{"headers":["колонки"],"rows":[["ячейки"]]},""" +
-                            """"news":[{"title":"","date":"","url":"","snippet":""}],"summary":"вывод"}"""
-                        val raw = llmCall(
-                            "Ты — генератор данных для дашборда. Отвечай только валидным JSON по схеме.",
-                            prompt,
-                        ).trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
-                        vars[step.id] = raw
-                        val html = DashboardHtml.render(raw)
-                        log += "$tag dashboard: ${if (html != null) "HTML собран" else "JSON не распарсился"}"
-                        return if (html != null) Result.Html(plan.title, html, raw, log)
-                        else Result.Text(raw, log)
+                        // Данные раскладывает приложение; модель (если задана) — только вывод.
+                        val sections = step.sections.map {
+                            it.title to TemplateResolver.resolve(it.from, vars, ::extractFrom)
+                        }
+                        val summary = step.summary.takeIf { it.isNotBlank() }?.let {
+                            onProgress("$tag: формулирую вывод (модель)…")
+                            llmCall("Сформулируй 2-3 коротких вывода для клиентского менеджера. Пиши без markdown.",
+                                    TemplateResolver.resolve(it, vars, ::extractFrom))
+                        }.orEmpty()
+                        onProgress("$tag: собираю HTML…")
+                        val html = DashboardHtml.render(plan.title, sections, summary)
+                        log += "$tag dashboard: ${'$'}{sections.size} секций"
+                        return Result.Html(plan.title, html, sections.joinToString("\n") { (t, v) -> "## $t\n$v" }, log)
                     }
                 }
             } catch (e: Exception) {
