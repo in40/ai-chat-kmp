@@ -136,7 +136,8 @@ import com.in40.aichat.kmp.shared.ui.AttachmentThumb
 import com.in40.aichat.kmp.shared.ui.Composer
 import com.in40.aichat.kmp.shared.chat.decodeDataUrlBitmap
 import com.in40.aichat.kmp.shared.ui.GreenModel
-import com.in40.aichat.kmp.shared.ui.MarkdownLite
+import com.in40.aichat.kmp.shared.ui.markdown.MarkdownSanitizer
+import com.in40.aichat.kmp.shared.ui.markdown.MarkdownView
 import com.in40.aichat.kmp.shared.ui.OrbRipples
 import com.in40.aichat.kmp.shared.ui.TypingDots
 import com.in40.aichat.kmp.shared.ui.shareText
@@ -525,6 +526,7 @@ private fun ChatScreen(
                                     ChatController.UiMessage(null, Role.ASSISTANT, streamingText),
                                     ttsAvailable = false, speaking = false,
                                     onToggleSpeak = {}, onRate = {},
+                                    streaming = true,
                                 )
                             }
                         }
@@ -733,6 +735,7 @@ private fun MessageRow(
     onDelete: () -> Unit = {},
     onRetry: () -> Unit = {},
     onFork: () -> Unit = {},
+    streaming: Boolean = false,
 ) {
     val isUser = message.role == Role.USER
     val clipboard = LocalClipboardManager.current
@@ -783,7 +786,12 @@ private fun MessageRow(
                     }
                 }
                 if (isUser) Text(message.content, style = MaterialTheme.typography.bodyLarge)
-                else Text(MarkdownLite.render(message.content), style = MaterialTheme.typography.bodyLarge)
+                else MarkdownView(
+                    markdown = if (streaming) MarkdownSanitizer.preview(message.content) else message.content,
+                    textColor = MaterialTheme.colorScheme.onSurface,
+                    onCopy = { clipboard.setText(AnnotatedString(it)) },
+                    streaming = streaming,
+                )
             }
         }
         if (message.id != null) {

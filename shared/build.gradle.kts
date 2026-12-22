@@ -48,6 +48,11 @@ kotlin {
             implementation(libs.okhttp)
             implementation(libs.ktor.client.okhttp)
             implementation(libs.datastore)
+            implementation(libs.markwon.core)
+            implementation(libs.markwon.ext.tables)
+            implementation(libs.markwon.ext.tasklist)
+            implementation(libs.markwon.ext.strikethrough)
+            implementation(libs.markwon.linkify)
             implementation(files("libs/workspad-mam-sdk.aar"))
         }
         iosMain.dependencies {

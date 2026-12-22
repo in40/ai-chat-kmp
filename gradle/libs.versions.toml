@@ -29,6 +29,11 @@ ktor-client-cio = { module = "io.ktor:ktor-client-cio", version.ref = "ktor" }
 ktor-client-okhttp = { module = "io.ktor:ktor-client-okhttp", version.ref = "ktor" }
 okhttp = { module = "com.squareup.okhttp3:okhttp", version = "4.12.0" }
 datastore = { module = "androidx.datastore:datastore-preferences", version = "1.1.1" }
+markwon-core = { module = "io.noties.markwon:core", version = "4.6.2" }
+markwon-ext-tables = { module = "io.noties.markwon:ext-tables", version = "4.6.2" }
+markwon-ext-tasklist = { module = "io.noties.markwon:ext-tasklist", version = "4.6.2" }
+markwon-ext-strikethrough = { module = "io.noties.markwon:ext-strikethrough", version = "4.6.2" }
+markwon-linkify = { module = "io.noties.markwon:linkify", version = "4.6.2" }
 ktor-client-content-negotiation = { module = "io.ktor:ktor-client-content-negotiation", version.ref = "ktor" }
 ktor-client-encoding = { module = "io.ktor:ktor-client-encoding", version.ref = "ktor" }
 ktor-serialization-kotlinx-json = { module = "io.ktor:ktor-serialization-kotlinx-json", version.ref = "ktor" }
