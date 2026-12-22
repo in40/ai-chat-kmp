@@ -64,7 +64,13 @@ class LangflowClient(private val http: HttpClient = OpenAiClient.defaultClient()
         val text = resp.bodyAsText()
         AppLog.add("Langflow ← HTTP ${resp.status.value}, ${text.length} символов")
         if (resp.status.value !in 200..299) error("Langflow HTTP ${resp.status.value}: ${text.take(200)}")
-        val root = (Json.parseToJsonElement(text).jsonObject["outputs"] as? JsonArray)
+        val rootObj = Json.parseToJsonElement(text).jsonObject
+        // Контракт v1, п.3: success:false — ошибка внутри flow, текст в logs.
+        (rootObj["success"] as? JsonPrimitive)?.let { if (it.content == "false") {
+            val logs = rootObj["logs"]?.toString() ?: rootObj.toString()
+            error("Flow error: ${logs.take(300)}")
+        } }
+        val root = (rootObj["outputs"] as? JsonArray)
             ?: error("Langflow: нет outputs: ${text.take(200)}")
         // Боевой extractText: первый непустой results.message.text среди ВСЕХ
         // групп/выходов (у tool_call-ответа текст не в [0][0]).

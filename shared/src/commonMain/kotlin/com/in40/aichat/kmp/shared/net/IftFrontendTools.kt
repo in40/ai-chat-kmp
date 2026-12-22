@@ -50,7 +50,12 @@ class IftFrontendTools(
             put("tools", toolsJson)
         }.toString()
         repeat(MAX_ROUNDS) {
-            val text = langflow.run(url, apiKey, flowId, inputValue, session, files, tunnel)
+            var text = langflow.run(url, apiKey, flowId, inputValue, session, files, tunnel)
+            // Контракт v1, п.3: пустой text при «thinking» — один повтор запроса.
+            if (text.isBlank()) {
+                com.in40.aichat.kmp.shared.util.AppLog.add("ИФТ: пустой text (reasoning?), повтор")
+                text = langflow.run(url, apiKey, flowId, inputValue, session, files, tunnel)
+            }
             com.in40.aichat.kmp.shared.util.AppLog.add("ИФТ ответ ← ${text.take(300)}")
             val calls = parseToolCalls(text) ?: return text
             val results = buildJsonArray {
@@ -66,7 +71,12 @@ class IftFrontendTools(
                     })
                 }
             }
-            inputValue = buildJsonObject { put("tool_results", results) }.toString()
+            // Контракт v1: tools передаются в КАЖДОМ запросе цикла, иначе флоу
+            // «забывает» инструменты и отвечает текстом «я не могу».
+            inputValue = buildJsonObject {
+                put("tool_results", results)
+                put("tools", toolsJson)
+            }.toString()
             onStatus("Флоу думает…")
         }
         return "Слишком много вызовов инструментов (>$MAX_ROUNDS)"
