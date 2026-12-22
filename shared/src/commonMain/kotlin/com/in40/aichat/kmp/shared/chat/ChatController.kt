@@ -283,14 +283,14 @@ class ChatController(
             if (mode == "flow") {
                 // ИФТ: Frontend Tools поверх Langflow-флоу (tool-цикл ≤5 раундов).
                 // Внутренний контур требует тоннеля WorksPad — боевой Transport.
-                val tunnel = mam.proxy()
-                AppLog.add("send → ИФТ ${s.langflowUrl} flow=${s.langflowFlowId} tunnel=${tunnel ?: "НЕТ"}")
+                val tunnel = mam.tunnelClient()
+                AppLog.add("send → ИФТ ${s.langflowUrl} flow=${s.langflowFlowId} tunnel=${if (tunnel != null) "SDK" else "НЕТ"}")
                 runCatching {
                     IftFrontendTools(LangflowClient(), dispatcher).run(
                         s.langflowUrl, s.langflowKey, s.langflowFlowId, session,
                         trimmed, toolDefs, { status -> _status.value = status },
                         files = msgs.lastOrNull { it.role == Role.USER }?.files.orEmpty(),
-                        proxy = tunnel,
+                        tunnel = tunnel,
                     )
                 }.onSuccess { _streamingText.value = it; ttsHooks?.onDelta(it) }
                     .onFailure { _error.value = it.message }

@@ -31,7 +31,7 @@ class IftFrontendTools(
         url: String, apiKey: String, flowId: String, session: String,
         question: String, toolDefs: List<ToolDef>, onStatus: (String) -> Unit,
         files: List<ChatFile> = emptyList(),
-        proxy: Pair<String, Int>? = null,
+        tunnel: io.ktor.client.HttpClient? = null,
     ): String {
         val toolsJson = buildJsonArray {
             toolDefs.forEach { t ->
@@ -50,7 +50,7 @@ class IftFrontendTools(
             put("tools", toolsJson)
         }.toString()
         repeat(MAX_ROUNDS) {
-            val text = langflow.run(url, apiKey, flowId, inputValue, session, files, proxy)
+            val text = langflow.run(url, apiKey, flowId, inputValue, session, files, tunnel)
             val calls = parseToolCalls(text) ?: return text
             val results = buildJsonArray {
                 calls.forEach { c ->

@@ -26,7 +26,7 @@ class LangflowClient(private val http: HttpClient = OpenAiClient.defaultClient()
 
     suspend fun run(baseUrl: String, apiKey: String, flowId: String, input: String, session: String,
                     files: List<com.in40.aichat.kmp.shared.net.ChatFile> = emptyList(),
-                    proxy: Pair<String, Int>? = null): String {
+                    tunnel: io.ktor.client.HttpClient? = null): String {
         val url = "${baseUrl.trimEnd('/')}/api/v1/run/$flowId"
         val body = buildJsonObject {
             put("input_value", input)
@@ -44,10 +44,10 @@ class LangflowClient(private val http: HttpClient = OpenAiClient.defaultClient()
         }
         // Бой: внутренние хосты ИФТ идут через тоннель WorksPad (proxy), наружу — напрямую.
         com.in40.aichat.kmp.shared.util.AppLog.add(
-            "Langflow POST $url (session=$session, files=${files.size}, tunnel=${proxy != null})",
+            "Langflow POST $url (session=$session, files=${files.size}, tunnel=${tunnel != null})",
         )
         val client = when {
-            proxy != null -> tunnelHttpClient(proxy, withCookies = false, pin = isPinHost(url))
+            tunnel != null -> tunnel
             isPinHost(url) -> OpenAiClient.pinnedClient()
             else -> http
         }

@@ -14,6 +14,13 @@ interface MamBridge {
     /** slxId клиента из MDM-профиля. */
     suspend fun slx(): String?
 
+    /**
+     * HTTP-клиент самого SDK, маршрутизирующий запросы через тоннель WorksPad
+     * (боевой MamTunnelTransport использует именно его, а не raw host:port прокси).
+     * null — тоннель не подняан. Не закрывать вызывающему!
+     */
+    fun tunnelClient(): io.ktor.client.HttpClient?
+
     // --- диагностика для экрана настроек (как боевые кнопки MAM) -----------------
     /** Авторизация в WorksPad по указанным данным; возвращает человекочитаемый итог. */
     suspend fun authenticateWith(login: String, password: String, server: String, clientId: String): String

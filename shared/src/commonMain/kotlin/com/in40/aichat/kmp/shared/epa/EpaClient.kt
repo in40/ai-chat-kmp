@@ -68,7 +68,7 @@ class EpaClient(private val mam: MamBridge, private val settings: EpaSettings = 
         return code to text
     }
 
-    private suspend fun get(url: String, token: String): Pair<Int, String> = httpClient(url).use { client ->
+    private suspend fun get(url: String, token: String): Pair<Int, String> = withClient(url, false) { client ->
         val resp = client.get(url) {
             header("Authorization", "Bearer $token")
             // Контракт шлюза TYK: токен ещё и в access_token_chcp + клиентские id.
@@ -90,7 +90,7 @@ class EpaClient(private val mam: MamBridge, private val settings: EpaSettings = 
         val url = urlTemplate.replace("{q}", q)
         if (jwt == null && warmUrl.isNotBlank()) runCatching { callApi(warmUrl) }
         val auth = jwt ?: obtainToken()
-        return httpClient(url).use { client ->
+        return withClient(url, false) { client ->
             val resp = client.get(url) {
                 header("Authorization", "Bearer $auth")
                 header("User-Agent", EPA_UA)
@@ -117,7 +117,7 @@ class EpaClient(private val mam: MamBridge, private val settings: EpaSettings = 
 
     private suspend fun exchange(username: String, password: String): Token {
         val base = settings.baseUrl.trimEnd('/')
-        val http = cookieClient()
+        val (http, closeableHttp) = clientFor(settings.baseUrl, withCookies = true)
         try {
             var authText = ""
             var lastErr = "EPA step1: не выполнено"
@@ -154,7 +154,7 @@ class EpaClient(private val mam: MamBridge, private val settings: EpaSettings = 
             val ttl = (obj["expires_in"] as? JsonPrimitive)?.contentOrNull?.toLongOrNull() ?: 3600L
             return Token(raw.removePrefix("Bearer ").trim(), nowMs() + (ttl - 10).coerceAtLeast(1) * 1000)
         } finally {
-            http.close()
+            if (closeableHttp) http.close()
         }
     }
 
@@ -184,18 +184,23 @@ class EpaClient(private val mam: MamBridge, private val settings: EpaSettings = 
         return null
     }
 
-    private suspend fun httpClient(url: String = ""): HttpClient {
+    /** (клиент, можно ли его закрывать). SDK-клиент тоннеля — общий, не закрывать. */
+    private suspend fun clientFor(url: String, withCookies: Boolean): Pair<HttpClient, Boolean> {
+        mam.tunnelClient()?.let { return it to false }
         val proxy = mam.proxy()
         if (proxy == null) com.in40.aichat.kmp.shared.util.AppLog.add(
             "EPA: тоннель WorksPad НЕ поднят — прямой запрос к ${url.take(80)} (вне контура не пройдёт)",
         )
-        return tunnelHttpClient(proxy = proxy, withCookies = false, pin = isPinHost(url))
+        return tunnelHttpClient(proxy = proxy, withCookies = withCookies, pin = isPinHost(url)) to true
     }
 
-    private suspend fun cookieClient(): HttpClient {
-        val proxy = mam.proxy()
-        if (proxy == null) com.in40.aichat.kmp.shared.util.AppLog.add("EPA: тоннель НЕ поднят (cookieClient)")
-        return tunnelHttpClient(proxy = proxy, withCookies = true, pin = false)
+    private suspend inline fun <R> withClient(url: String, withCookies: Boolean, block: (HttpClient) -> R): R {
+        val (client, closeable) = clientFor(url, withCookies)
+        try {
+            return block(client)
+        } finally {
+            if (closeable) client.close()
+        }
     }
 
     private fun nowMs(): Long = kotlinx.datetime.Clock.System.now().toEpochMilliseconds()

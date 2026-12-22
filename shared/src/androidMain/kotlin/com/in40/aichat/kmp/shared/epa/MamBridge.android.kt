@@ -67,6 +67,7 @@ private class AndroidMamBridge : MamBridge {
             Log.i(TAG, "proxy: stopped")
             proxyHost = ""
             proxyPort = 0
+            tunnelCache = null
         }
     }
 
@@ -101,6 +102,28 @@ private class AndroidMamBridge : MamBridge {
 
     override suspend fun slx(): String? = SettingsDefaults.EPA_SLX
 
+
+    // --- тоннель: клиент самого SDK (боевой MamTunnelTransport.getOkHttpClientBuilder)
+    @Volatile private var tunnelCache: io.ktor.client.HttpClient? = null
+    @Volatile private var tunnelCacheGen = ""
+
+    override fun tunnelClient(): io.ktor.client.HttpClient? {
+        val pm = client?.getProxyManager() ?: return null
+        if (!runCatching { pm.isProxyRunning() }.getOrDefault(false)) return null
+        val gen = "$proxyHost:$proxyPort"
+        tunnelCache?.let { if (tunnelCacheGen == gen) return it }
+        return runCatching {
+            pm.getKtorOkHttpClient {
+                expectSuccess = false
+                install(io.ktor.client.plugins.compression.ContentEncoding) { gzip(); deflate() }
+            }
+        }.onSuccess {
+            tunnelCache = it; tunnelCacheGen = gen
+            com.in40.aichat.kmp.shared.util.AppLog.add("MAM tunnelClient: SDK-клиент готов ($gen)")
+        }.onFailure {
+            com.in40.aichat.kmp.shared.util.AppLog.add("MAM tunnelClient: ${'$'}{it.javaClass.simpleName}: ${'$'}{it.message}")
+        }.getOrNull()
+    }
 
     // --- диагностика для настроек -------------------------------------------------
 
