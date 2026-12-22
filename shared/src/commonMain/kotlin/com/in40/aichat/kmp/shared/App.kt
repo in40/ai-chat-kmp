@@ -187,6 +187,7 @@ private fun ChatScreen(
     var input by remember { mutableStateOf("") }
     var speakingContent by remember { mutableStateOf<String?>(null) }
     var autoSpeaking by remember { mutableStateOf(false) }
+    var ttsLive by remember { mutableStateOf(false) }
     var recording by remember { mutableStateOf(false) }
     var transcribing by remember { mutableStateOf(false) }
     var templatesOpen by remember { mutableStateOf(false) }
@@ -198,6 +199,17 @@ private fun ChatScreen(
     }
     LaunchedEffect(settings.defaultSendToModel) {
         msgTarget = if (settings.defaultSendToModel) "model" else "flow"
+    }
+    LaunchedEffect(autoSpeaking, speakingContent) {
+        if (autoSpeaking || speakingContent != null) ttsLive = true
+        else {
+            // ждём фактического окончания воспроизведения (drain), как боевой ttsLive
+            while (tts.isBusy) kotlinx.coroutines.delay(200)
+            ttsLive = false
+        }
+    }
+    fun stopTts() {
+        tts.stop(); autoSpeaking = false; speakingContent = null; ttsLive = false
     }
     val recorder = remember { createRecorder() }
     val sttClient = remember { SttClient() }
@@ -463,6 +475,23 @@ private fun ChatScreen(
                 )
             },
             bottomBar = {
+                Column {
+                if (ttsLive) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Filled.VolumeUp, null, modifier = Modifier.size(16.dp),
+                                tint = MaterialTheme.colorScheme.primary)
+                            Spacer(Modifier.width(6.dp))
+                            Text("Озвучиваю…", style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary)
+                        }
+                        TextButton(onClick = ::stopTts) { Text("Остановить") }
+                    }
+                }
                 Composer(
                     value = input,
                     streaming = streaming,
@@ -486,6 +515,7 @@ private fun ChatScreen(
                         msgTarget = if (msgTarget == "model") "flow" else "model"
                     },
                 )
+                }
             },
         ) { inner ->
             Box(Modifier.fillMaxSize().padding(inner)) {
@@ -786,11 +816,16 @@ private fun MessageRow(
                     }
                 }
                 if (isUser) Text(message.content, style = MaterialTheme.typography.bodyLarge)
+                else if (streaming) {
+                    // Бой: во время стрима — сырой текст. Markwon через вложенный
+                    // TextView на каждый чанк дёргается/гасит таблицы; полный
+                    // рендер прогоняется один раз по окончании ответа.
+                    Text(message.content, style = MaterialTheme.typography.bodyLarge)
+                }
                 else MarkdownView(
-                    markdown = if (streaming) MarkdownSanitizer.preview(message.content) else message.content,
+                    markdown = message.content,
                     textColor = MaterialTheme.colorScheme.onSurface,
                     onCopy = { clipboard.setText(AnnotatedString(it)) },
-                    streaming = streaming,
                 )
             }
         }
