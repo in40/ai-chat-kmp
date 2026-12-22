@@ -37,6 +37,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Category
@@ -134,6 +135,7 @@ import com.in40.aichat.kmp.shared.util.ContextExtractor
 import com.in40.aichat.kmp.shared.ui.BlueFlow
 import com.in40.aichat.kmp.shared.ui.AttachmentThumb
 import com.in40.aichat.kmp.shared.ui.Composer
+import com.in40.aichat.kmp.shared.ui.HtmlViewerDialog
 import com.in40.aichat.kmp.shared.chat.decodeDataUrlBitmap
 import com.in40.aichat.kmp.shared.ui.GreenModel
 import com.in40.aichat.kmp.shared.ui.markdown.MarkdownSanitizer
@@ -191,6 +193,11 @@ private fun ChatScreen(
     var recording by remember { mutableStateOf(false) }
     var transcribing by remember { mutableStateOf(false) }
     var templatesOpen by remember { mutableStateOf(false) }
+    var autoRunRaw by remember { mutableStateOf<String?>(null) }
+    var autoInputs by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var autoHtml by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var autoDesc by remember { mutableStateOf("") }
+    var compiling by remember { mutableStateOf(false) }
     var tplTick by remember { mutableStateOf(0) }
     var dialogTick by remember { mutableStateOf(0) }
     var drawerSearch by remember { mutableStateOf("") }
@@ -640,6 +647,25 @@ private fun ChatScreen(
         )
     }
 
+    val autoResult by chat.autoResult.collectAsState()
+    LaunchedEffect(autoResult) {
+        when (val r = autoResult) {
+            is com.in40.aichat.kmp.shared.automation.AutomationExecutor.Result.Html -> {
+                autoHtml = r.title to r.html; chat.clearAutomationResult()
+            }
+            is com.in40.aichat.kmp.shared.automation.AutomationExecutor.Result.Text -> {
+                snack.showSnackbar("Нет HTML: ${r.text.take(120)}"); chat.clearAutomationResult()
+            }
+            is com.in40.aichat.kmp.shared.automation.AutomationExecutor.Result.Failed -> {
+                snack.showSnackbar("Сбой на шаге ${r.stepId}: ${r.message}"); chat.clearAutomationResult()
+            }
+            null -> Unit
+        }
+    }
+    autoHtml?.let { (t, h) ->
+        HtmlViewerDialog(title = t, html = h, onDismiss = { autoHtml = null })
+    }
+
     if (templatesOpen) {
         val tpls = settingsRepo.settings.value.promptTemplates
         val slotMap by chat.slotInfo.collectAsState()
@@ -697,6 +723,66 @@ private fun ChatScreen(
                             )
                         }
                     }
+                    HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                    Text("Автоматизации", style = MaterialTheme.typography.titleSmall)
+                    val autoStatus by chat.autoStatus.collectAsState()
+                    val autoResult by chat.autoResult.collectAsState()
+                    chat.automationPlans().forEach { (title, raw) ->
+                        val plan = com.in40.aichat.kmp.shared.automation.AutomationCodec.decode(raw)
+                        Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(title, style = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier.weight(1f))
+                                TextButton(onClick = {
+                                    if (autoRunRaw == raw) autoRunRaw = null
+                                    else {
+                                        autoRunRaw = raw
+                                        autoInputs = (plan?.params ?: emptyList())
+                                            .associate { it.name to it.default }
+                                    }
+                                }) { Text(if (autoRunRaw == raw) "Свернуть" else "Запустить") }
+                                IconButton(onClick = { chat.deleteAutomation(title) }, modifier = Modifier.size(28.dp)) {
+                                    Icon(Icons.Filled.Delete, "Удалить", modifier = Modifier.size(16.dp))
+                                }
+                            }
+                            if (autoRunRaw == raw && plan != null) {
+                                plan.params.forEach { pr ->
+                                    OutlinedTextField(
+                                        value = autoInputs[pr.name].orEmpty(),
+                                        onValueChange = { autoInputs = autoInputs + (pr.name to it) },
+                                        label = { Text(pr.label) }, singleLine = true,
+                                        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                                    )
+                                }
+                                Button(
+                                    onClick = { chat.runAutomation(raw, autoInputs, scope) },
+                                    enabled = autoStatus == null,
+                                    modifier = Modifier.padding(top = 4.dp),
+                                ) { Text("Выполнить") }
+                            }
+                        }
+                    }
+                    autoStatus?.let {
+                        Text(it, style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary)
+                    }
+                    // LLM-компилятор: описание словами → план
+                    OutlinedTextField(
+                        value = autoDesc, onValueChange = { autoDesc = it },
+                        label = { Text("Опиши автоматизацию словами") },
+                        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                    )
+                    Button(
+                        onClick = {
+                            compiling = true
+                            scope.launch {
+                                chat.compileAutomation(autoDesc)?.let { chat.addAutomation(it) }
+                                    ?: snack.showSnackbar("Модель не смогла составить план")
+                                autoDesc = ""; compiling = false
+                            }
+                        },
+                        enabled = !compiling && autoDesc.isNotBlank(),
+                    ) { Text(if (compiling) "Составляю…" else "Составить из описания") }
                 }
             },
             confirmButton = { TextButton(onClick = { templatesOpen = false }) { Text("Закрыть") } },

@@ -228,6 +228,149 @@ class ChatController(
         return sb.toString().trim()
     }
 
+
+    // --- Автоматизации (детерминированные цепочки поверх инструментов) --------
+
+    private val _autoStatus = MutableStateFlow<String?>(null)
+    val autoStatus: StateFlow<String?> = _autoStatus.asStateFlow()
+    private val _autoResult = MutableStateFlow<com.in40.aichat.kmp.shared.automation.AutomationExecutor.Result?>(null)
+    val autoResult: StateFlow<com.in40.aichat.kmp.shared.automation.AutomationExecutor.Result?> = _autoResult.asStateFlow()
+
+    fun automationPlans(): List<Pair<String, String>> =
+        settingsRepo.settings.value.automations.mapNotNull { raw ->
+            com.in40.aichat.kmp.shared.automation.AutomationCodec.decode(raw)?.title?.let { it to raw }
+        }
+
+    fun addAutomation(planRaw: String) =
+        settingsRepo.update { it.copy(automations = it.automations + planRaw) }
+
+    fun deleteAutomation(title: String) = settingsRepo.update { st ->
+        st.copy(automations = st.automations.filterNot { raw ->
+            com.in40.aichat.kmp.shared.automation.AutomationCodec.decode(raw)?.title == title
+        })
+    }
+
+    fun clearAutomationResult() { _autoResult.value = null }
+
+    /** Имя инструмента → JSON плана (run_automation_N по порядку списка). */
+    private fun automationByName(): Map<String, String> =
+        settingsRepo.settings.value.automations.mapIndexed { i, raw ->
+            "run_automation_${i + 1}" to raw
+        }.toMap()
+
+    /**
+     * Автоматизации как инструменты: модель (внешняя или ИФТ-флоу) может вызвать
+     * их сама — в том числе по голосовой просьбе «запусти справку по клиенту».
+     */
+    fun automationTools(): List<com.in40.aichat.kmp.shared.net.ToolDef> =
+        settingsRepo.settings.value.automations.mapIndexedNotNull { i, raw ->
+            val plan = com.in40.aichat.kmp.shared.automation.AutomationCodec.decode(raw) ?: return@mapIndexedNotNull null
+            com.in40.aichat.kmp.shared.net.ToolDef(
+                name = "run_automation_${i + 1}",
+                description = "Запускает пользовательскую автоматизацию «${plan.title}». " +
+                    "Параметры: " + plan.params.joinToString("; ") { "${it.name} — ${it.label}" } +
+                    ". Возвращает JSON с собранными данными (карточка клиента, новости).",
+                parametersJson = """{"type":"object","properties":{""" +
+                    plan.params.joinToString(",") {
+                        """"${it.name}":{"type":"string","description":"${it.label}"}"""
+                    } + "},\"required\":[" +
+                    plan.params.joinToString(",") { "\"" + it.name + "\"" } + "]}",
+            )
+        }
+
+    /** Синхронный прогон (для вызова как инструмента): результат и в UI, и модели. */
+    private suspend fun runAutomationSync(raw: String, inputs: Map<String, String>): String {
+        val plan = com.in40.aichat.kmp.shared.automation.AutomationCodec.decode(raw)
+            ?: return "Некорректный план автоматизации"
+        val s = settingsRepo.settings.value
+        val epa = EpaClient(mam, EpaClient.EpaSettings(baseUrl = s.epaBase, tokenBase = s.epaTokenBase))
+        val dispatcher = ToolDispatcher(McpToolClient(s.mcpUrl, s.mcpKey), epa, s.epaApi, s.epaSearch, s.epaSlx)
+        val exec = com.in40.aichat.kmp.shared.automation.AutomationExecutor(
+            toolCall = { name, args -> dispatcher.execute(name, args) },
+            llmCall = { sys, prompt ->
+                val sb = StringBuilder()
+                client.streamChat(
+                    ChatRequest(
+                        s.baseUrl, s.apiKey, s.model,
+                        listOf(ChatMessage(Role.SYSTEM, sys), ChatMessage(Role.USER, prompt)),
+                        maxTokens = 4000,
+                    ),
+                ).collect { ev -> if (ev is ChatEvent.Content) sb.append(ev.text) }
+                sb.toString()
+            },
+            onProgress = { _autoStatus.value = it },
+        )
+        return when (val r = exec.run(plan, inputs).also { _autoResult.value = it }) {
+            is com.in40.aichat.kmp.shared.automation.AutomationExecutor.Result.Html -> r.dataJson
+            is com.in40.aichat.kmp.shared.automation.AutomationExecutor.Result.Text -> r.text
+            is com.in40.aichat.kmp.shared.automation.AutomationExecutor.Result.Failed ->
+                "Сбой автоматизации «${plan.title}» на шаге ${r.stepId}: ${r.message}"
+        }
+    }
+
+    fun runAutomation(planRaw: String, inputs: Map<String, String>, scope: CoroutineScope) {
+        val plan = com.in40.aichat.kmp.shared.automation.AutomationCodec.decode(planRaw) ?: return
+        _autoResult.value = null
+        scope.launch {
+            _autoStatus.value = "Запуск «${'$'}{plan.title}»…"
+            val s = settingsRepo.settings.value
+            val epa = EpaClient(mam, EpaClient.EpaSettings(baseUrl = s.epaBase, tokenBase = s.epaTokenBase))
+            val dispatcher = ToolDispatcher(McpToolClient(s.mcpUrl, s.mcpKey), epa, s.epaApi, s.epaSearch, s.epaSlx)
+            val exec = com.in40.aichat.kmp.shared.automation.AutomationExecutor(
+                toolCall = { name, args -> dispatcher.execute(name, args) },
+                llmCall = { sys, prompt ->
+                    val sb = StringBuilder()
+                    client.streamChat(
+                        ChatRequest(
+                            s.baseUrl, s.apiKey, s.model,
+                            listOf(ChatMessage(Role.SYSTEM, sys), ChatMessage(Role.USER, prompt)),
+                            maxTokens = 4000,
+                        ),
+                    ).collect { ev -> if (ev is ChatEvent.Content) sb.append(ev.text) }
+                    sb.toString()
+                },
+                onProgress = { _autoStatus.value = it },
+            )
+            _autoResult.value = exec.run(plan, inputs)
+            _autoStatus.value = null
+        }
+    }
+
+    /** LLM-компилятор: пользовательское описание → план автоматизации (JSON). */
+    suspend fun compileAutomation(description: String): String? {
+        val s = settingsRepo.settings.value
+        val meta = """Составь план автоматизации по описанию: «${'$'}description».
+Доступные инструменты:
+- search_companies(аргумент query) — поиск компаний по названию, ответ JSON со slxId внутри;
+- get_client_data(аргумент slxId) — карточка клиента ИФТ;
+- internet_search(аргументы query, count) — поиск в интернете;
+- get_current_datetime() — текущие дата и время.
+Ответь СТРОГО одним JSON без пояснений по схеме:
+{"title":"название","params":[{"name":"latynica","label":"подпись","default":""}],
+"steps":[{"id":"s1","tool":"search_companies","args":{"query":"{latynica}"}},
+{"id":"s2","tool":"get_client_data","args":{"slxId":"{s1.slxId}"}},
+{"id":"itog","dashboard":"промпт сборки итога с подстановками {s1} {s2}"}]}
+Последний шаг — dashboard. Подстановки: {param}, {shag}, {shag.klyuch}."""
+        return runCatching {
+            val sb = StringBuilder()
+            client.streamChat(
+                ChatRequest(
+                    s.baseUrl, s.apiKey, s.model,
+                    listOf(
+                        ChatMessage(Role.SYSTEM, "Ты — составитель планов автоматизации. Отвечай только валидным JSON."),
+                        ChatMessage(Role.USER, meta),
+                    ),
+                    maxTokens = 1200,
+                ),
+            ).collect { ev -> if (ev is ChatEvent.Content) sb.append(ev.text) }
+            val raw = sb.toString().trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
+            com.in40.aichat.kmp.shared.automation.AutomationCodec.decode(raw)?.let {
+                com.in40.aichat.kmp.shared.automation.AutomationCodec.encode(it)
+            }
+        }.getOrNull()
+    }
+
+
     private var job: kotlinx.coroutines.Job? = null
 
     fun send(
@@ -275,11 +418,22 @@ class ChatController(
                 mam,
                 EpaClient.EpaSettings(baseUrl = s.epaBase, tokenBase = s.epaTokenBase),
             )
-            val dispatcher = ToolDispatcher(mcp, epa, s.epaApi, s.epaSearch, s.epaSlx)
+            val autoMap = automationByName()
+            val dispatcher = ToolDispatcher(mcp, epa, s.epaApi, s.epaSearch, s.epaSlx,
+                automationCall = { name, argsJson ->
+                    val raw = autoMap[name] ?: return@ToolDispatcher null
+                    val inputs = runCatching {
+                        kotlinx.serialization.json.Json.parseToJsonElement(argsJson)
+                            .let { it as? kotlinx.serialization.json.JsonObject }
+                            ?.mapValues { (_, v) -> (v as? kotlinx.serialization.json.JsonPrimitive)?.content.orEmpty() }
+                    }.getOrNull().orEmpty()
+                    runAutomationSync(raw, inputs)
+                },
+            )
             // Боевой критерий EPA-доступности: заполненные поля настроек, а не факт авторизации MAM.
             val epaReady = s.epaBase.isNotBlank() && s.epaApi.isNotBlank() &&
                 s.mamLogin.isNotBlank() && s.mamPassword.isNotBlank()
-            val toolDefs = ToolRegistry.forSettings(s.searchEnabled, epaReady || mam.available)
+            val toolDefs = ToolRegistry.forSettings(s.searchEnabled, epaReady || mam.available) + automationTools()
             if (mode == "flow") {
                 // ИФТ: Frontend Tools поверх Langflow-флоу (tool-цикл ≤5 раундов).
                 // Внутренний контур требует тоннеля WorksPad — боевой Transport.

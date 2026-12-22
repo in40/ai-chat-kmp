@@ -19,9 +19,17 @@ class ToolDispatcher(
     private val epaApi: String = SettingsDefaults.EPA_API,
     private val epaSearchUrl: String = SettingsDefaults.EPA_SEARCH,
     private val defaultSlx: String = SettingsDefaults.EPA_SLX,
+    /** Автоматизации как инструменты: имя → результат; null — не наша. */
+    private val automationCall: (suspend (name: String, argumentsJson: String) -> String?)? = null,
 ) {
 
-    suspend fun execute(name: String, argumentsJson: String): String = when (name) {
+    suspend fun execute(name: String, argumentsJson: String): String = when {
+        name.startsWith(AUTO_PREFIX) ->
+            automationCall?.invoke(name, argumentsJson) ?: "Автоматизация $name недоступна"
+        else -> executeKnown(name, argumentsJson)
+    }
+
+    private suspend fun executeKnown(name: String, argumentsJson: String): String = when (name) {
         TOOL_EPA_CLIENT -> epaClientInfo(argumentsJson)
         TOOL_EPA_SEARCH -> epaSearch(argumentsJson)
         TOOL_DATE -> com.in40.aichat.kmp.shared.net.nowLine() // боевой DateTool — локально, не MCP
@@ -57,6 +65,7 @@ class ToolDispatcher(
         }.getOrNull()
 
     companion object {
+        const val AUTO_PREFIX = "run_automation_"
         const val TOOL_DATE = "get_current_datetime"
         const val TOOL_EPA_CLIENT = "get_client_data"
         const val TOOL_EPA_SEARCH = "search_companies"

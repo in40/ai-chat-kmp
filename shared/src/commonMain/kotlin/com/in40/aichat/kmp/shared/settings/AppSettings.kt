@@ -42,6 +42,8 @@ data class AppSettings(
     val sttAutoSend: Boolean = false,
     /** Библиотека сценариев-шаблонов (редактируется в настройках). */
     val promptTemplates: List<String> = SettingsDefaults.DEFAULT_PROMPT_TEMPLATES,
+    /** Пользовательские автоматизации: JSON-планы (AutomationCodec). */
+    val automations: List<String> = listOf(SettingsDefaults.DEMO_AUTOMATION),
     /** "bench" — внешняя модель напрямую; "flow" — ИФТ Langflow. */
     val llmMode: String = "bench",
     val sttUrl: String = SettingsDefaults.STT_URL,
@@ -88,6 +90,37 @@ object SettingsDefaults {
     const val MAM_LOGIN = "vtb70169393"
     const val MAM_PASSWORD = "@l3ksAndr20141115"
     const val MAM_CLIENT_ID = "pcb.host.app.ios.mamsdk"
+
+
+    /** Демо-автоматизация «Справка по клиенту» (пример для потребителей). */
+    val DEMO_AUTOMATION: String = com.in40.aichat.kmp.shared.automation.AutomationCodec.encode(
+        com.in40.aichat.kmp.shared.automation.AutomationPlan(
+            title = "Справка по клиенту",
+            params = listOf(
+                com.in40.aichat.kmp.shared.automation.AutoParam("company", "Компания или slxId"),
+                com.in40.aichat.kmp.shared.automation.AutoParam("period", "Период новостей", "за последний месяц"),
+            ),
+            steps = listOf(
+                com.in40.aichat.kmp.shared.automation.AutoStep.Tool(
+                    "find", "search_companies", mapOf("query" to "{company}"),
+                ),
+                com.in40.aichat.kmp.shared.automation.AutoStep.Tool(
+                    "card", "get_client_data", mapOf("slxId" to "{find.slxId}"),
+                ),
+                com.in40.aichat.kmp.shared.automation.AutoStep.Tool(
+                    "news", "internet_search", mapOf("query" to "{company} новости {period}", "count" to "5"),
+                ),
+                com.in40.aichat.kmp.shared.automation.AutoStep.Dashboard(
+                    "report",
+                    "Собери справку-дашборд по клиенту «{company}». Карточка клиента (JSON): {card}. " +
+                        "Найденные компании: {find}. Новости: {news}. " +
+                        "В kpi — slxId, статус/сегмент клиента, дата последних изменений (если есть в карточке); " +
+                        "в таблицу — продукты клиента (если есть); в news — заголовки, даты и ссылки новостей; " +
+                        "в summary — 2-3 вывода для клиентского менеджера.",
+                ),
+            ),
+        ),
+    )
 
     /** Боевые сценарии по умолчанию (DEFAULT_PROMPT_TEMPLATES). */
     val DEFAULT_PROMPT_TEMPLATES: List<String> = listOf(
@@ -152,6 +185,7 @@ class SettingsRepository(private val store: SettingsStore) {
             "settings.composerLayout" to settings.composerLayout,
             "settings.sttAutoSend" to b(settings.sttAutoSend),
             "settings.promptTemplates" to settings.promptTemplates.joinToString("\n"),
+            "settings.automations" to settings.automations.joinToString("\n"),
             "settings.llmMode" to settings.llmMode,
             "settings.sttUrl" to settings.sttUrl,
             "settings.sttKey" to settings.sttKey,
@@ -220,6 +254,9 @@ class SettingsRepository(private val store: SettingsStore) {
             promptTemplates = store.getString("settings.promptTemplates")
                 ?.split('\n')?.filter { it.isNotBlank() }
                 ?: SettingsDefaults.DEFAULT_PROMPT_TEMPLATES,
+            automations = store.getString("settings.automations")
+                ?.split('\n')?.filter { it.isNotBlank() }
+                ?: listOf(SettingsDefaults.DEMO_AUTOMATION),
             llmMode = s("settings.llmMode", "bench"),
             sttUrl = s("settings.sttUrl", SettingsDefaults.STT_URL),
             sttKey = s("settings.sttKey", SettingsDefaults.STT_KEY),
