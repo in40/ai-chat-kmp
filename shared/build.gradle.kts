@@ -47,6 +47,7 @@ kotlin {
             // боевое приложение их объявляет, без них getInstance падает с NoClassDefFoundError.
             implementation(libs.okhttp)
             implementation(libs.ktor.client.okhttp)
+            implementation(libs.datastore)
             implementation(files("libs/workspad-mam-sdk.aar"))
         }
         iosMain.dependencies {
