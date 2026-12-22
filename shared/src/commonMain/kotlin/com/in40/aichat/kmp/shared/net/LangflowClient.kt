@@ -48,7 +48,7 @@ class LangflowClient(private val http: HttpClient = OpenAiClient.defaultClient()
         }
         // Бой: внутренние хосты ИФТ идут через тоннель WorksPad (proxy), наружу — напрямую.
         com.in40.aichat.kmp.shared.util.AppLog.add(
-            "Langflow POST $url (session=$session, files=${files.size}, tunnel=${tunnel != null})",
+            "Langflow POST $url (key=${apiKey.take(7)}…, session=$session, files=${files.size}, tunnel=${tunnel != null})",
         )
         val client = when {
             tunnel != null -> tunnel
