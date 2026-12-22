@@ -1011,7 +1011,7 @@ private fun SettingsScreen(
             field("URL", saved.langflowUrl) { v -> upd { s -> s.copy(langflowUrl = v) } }
             field("API key", saved.langflowKey) { v -> upd { s -> s.copy(langflowKey = v) } }
             field("Flow ID", saved.langflowFlowId) { v -> upd { s -> s.copy(langflowFlowId = v) } }
-            pick("Источник по умолчанию:", listOf(
+            pick("Кнопка отправки по умолчанию:", listOf(
                 (if (saved.llmMode == "bench") "Модель ✓" else "Модель") to { upd { it.copy(llmMode = "bench") } },
                 (if (saved.llmMode == "flow") "ИФТ ✓" else "ИФТ") to { upd { it.copy(llmMode = "flow") } },
             ))
