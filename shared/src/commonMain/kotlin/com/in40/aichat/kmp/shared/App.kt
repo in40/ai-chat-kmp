@@ -207,12 +207,11 @@ private fun ChatScreen(
     LaunchedEffect(settings.defaultSendToModel) {
         msgTarget = if (settings.defaultSendToModel) "model" else "flow"
     }
-    LaunchedEffect(autoSpeaking, speakingContent) {
-        if (autoSpeaking || speakingContent != null) ttsLive = true
-        else {
-            // ждём фактического окончания воспроизведения (drain), как боевой ttsLive
-            while (tts.isBusy) kotlinx.coroutines.delay(200)
-            ttsLive = false
+    // Полоса «Озвучиваю…» — только когда Tts реально играет (не с момента отправки).
+    LaunchedEffect(Unit) {
+        while (true) {
+            ttsLive = tts.isBusy
+            kotlinx.coroutines.delay(250)
         }
     }
     fun stopTts() {
@@ -245,18 +244,24 @@ private fun ChatScreen(
     // Потоковая озвучка: «Читать сразу» кормит TTS дельтами стрима.
     LaunchedEffect(Unit) {
         chat.ttsHooks = object : ChatController.TtsHooks {
-            override fun onStreamStart() {
-                if (settingsRepo.settings.value.ttsAuto && tts.available) {
-                    autoSpeaking = true
+            // Бой: озвучка открывается на первой дельте текста (не на отправке),
+            // поэтому полоса «Озвучиваю…» появляется только когда реально зазвучало.
+            private var open = false
+            override fun onStreamStart() { open = false }
+            override fun onDelta(text: String) {
+                if (!settingsRepo.settings.value.ttsAuto || !tts.available) return
+                if (!open) {
+                    open = true; autoSpeaking = true
                     tts.startStream(
                         voice = settingsRepo.settings.value.ttsVoice,
                         speed = settingsRepo.settings.value.ttsSpeed,
                     )
                 }
+                tts.feedStream(text)
             }
-            override fun onDelta(text: String) { if (autoSpeaking) tts.feedStream(text) }
             override fun onStreamEnd() {
-                if (autoSpeaking) { tts.finishStream(); autoSpeaking = false }
+                if (open) { tts.finishStream(); open = false }
+                autoSpeaking = false
             }
         }
     }

@@ -27,7 +27,11 @@ class LangflowClient(private val http: HttpClient = OpenAiClient.defaultClient()
     suspend fun run(baseUrl: String, apiKey: String, flowId: String, input: String, session: String,
                     files: List<com.in40.aichat.kmp.shared.net.ChatFile> = emptyList(),
                     tunnel: io.ktor.client.HttpClient? = null): String {
-        val url = "${baseUrl.trimEnd('/')}/api/v1/run/$flowId"
+        val url0 = "${baseUrl.trimEnd('/')}/api/v1/run/$flowId"
+        // Бой: SDK туннеля переписывает Authorization, поэтому ключ едет и в query.
+        val url = if (apiKey.isNotBlank()) {
+            url0 + (if ('?' in url0) "&" else "?") + "x_api_key=" + apiKey
+        } else url0
         val body = buildJsonObject {
             put("input_value", input)
             put("output_type", "text")
@@ -62,15 +66,19 @@ class LangflowClient(private val http: HttpClient = OpenAiClient.defaultClient()
         if (resp.status.value !in 200..299) error("Langflow HTTP ${resp.status.value}: ${text.take(200)}")
         val root = (Json.parseToJsonElement(text).jsonObject["outputs"] as? JsonArray)
             ?: error("Langflow: нет outputs: ${text.take(200)}")
-        val direct = runCatching {
-            ((root[0] as JsonObject)["outputs"] as JsonArray)[0]
-                .let { (it as JsonObject)["results"] }
-                .let { (it as JsonObject)["message"] }
-                .let { ((it as JsonObject)["text"] as JsonPrimitive).content }
-        }.getOrNull()
-        return direct?.takeIf { it.isNotBlank() }
-            ?: collectStrings(root).filterNot { it.contains(".wav") || it.contains(".json") }
-                .maxByOrNull { it.length }
+        // Боевой extractText: первый непустой results.message.text среди ВСЕХ
+        // групп/выходов (у tool_call-ответа текст не в [0][0]).
+        for (group in root) {
+            val inner = (group as? JsonObject)?.get("outputs") as? JsonArray ?: continue
+            for (item in inner) {
+                val t = ((item as? JsonObject)?.get("results") as? JsonObject)
+                    ?.get("message")?.let { (it as? JsonObject)?.get("text") as? JsonPrimitive }
+                    ?.content
+                if (!t.isNullOrBlank()) return t
+            }
+        }
+        return collectStrings(root).filterNot { it.contains(".wav") || it.contains(".json") }
+            .maxByOrNull { it.length }
             ?: error("Langflow: пустой ответ")
     }
 
