@@ -102,19 +102,19 @@ object SettingsDefaults {
         com.in40.aichat.kmp.shared.automation.AutomationPlan(
             title = "Справка по клиенту",
             params = listOf(
-                com.in40.aichat.kmp.shared.automation.AutoParam("company", "Компания или slxId"),
+                com.in40.aichat.kmp.shared.automation.AutoParam("company", "Компания (пусто → slx из настроек)"),
                 com.in40.aichat.kmp.shared.automation.AutoParam("period", "Период новостей", "за последний месяц"),
             ),
             executor = "model",
             steps = listOf(
                 com.in40.aichat.kmp.shared.automation.AutoStep.Tool(
-                    "find", "search_companies", mapOf("query" to "{company}"),
+                    "find", "search_companies", mapOf("query" to "{company|slx}"),
                 ),
                 com.in40.aichat.kmp.shared.automation.AutoStep.Tool(
-                    "card", "get_client_data", mapOf("slxId" to "{find.slxId}"),
+                    "card", "get_client_data", mapOf("slxId" to "{find.slxId|slx}"),
                 ),
                 com.in40.aichat.kmp.shared.automation.AutoStep.Tool(
-                    "news", "internet_search", mapOf("query" to "{company} новости {period}", "count" to "5"),
+                    "news", "internet_search", mapOf("query" to "{company|slx} новости {period}", "count" to "5"),
                 ),
                 com.in40.aichat.kmp.shared.automation.AutoStep.Dashboard(
                     "report",
@@ -265,6 +265,8 @@ class SettingsRepository(private val store: SettingsStore) {
                 ?: SettingsDefaults.DEFAULT_PROMPT_TEMPLATES,
             automations = store.getString("settings.automations")
                 ?.split('\n')?.filter { it.isNotBlank() }
+                // миграция: демо-план старой формы (без фолбэка на slx из настроек) → новый
+                ?.map { if ("Справка по клиенту" in it && "|slx" !in it) SettingsDefaults.DEMO_AUTOMATION else it }
                 ?: listOf(SettingsDefaults.DEMO_AUTOMATION),
             llmMode = s("settings.llmMode", "bench"),
             sttUrl = s("settings.sttUrl", SettingsDefaults.STT_URL),

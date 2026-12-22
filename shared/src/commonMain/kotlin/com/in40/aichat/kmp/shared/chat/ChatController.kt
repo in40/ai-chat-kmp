@@ -363,7 +363,7 @@ class ChatController(
             llmCall = automationLlm(),
             onProgress = { _autoStatus.value = it },
         )
-        return when (val r = exec.run(plan, inputs).also { _autoResult.value = it }) {
+        return when (val r = exec.run(plan, inputs, mapOf("slx" to s.epaSlx)).also { _autoResult.value = it }) {
             is com.in40.aichat.kmp.shared.automation.AutomationExecutor.Result.Html -> r.dataJson
             is com.in40.aichat.kmp.shared.automation.AutomationExecutor.Result.Text -> r.text
             is com.in40.aichat.kmp.shared.automation.AutomationExecutor.Result.Failed ->
@@ -385,7 +385,7 @@ class ChatController(
                 llmCall = automationLlm(),
                 onProgress = { _autoStatus.value = it },
             )
-            _autoResult.value = exec.run(plan, inputs)
+            _autoResult.value = exec.run(plan, inputs, mapOf("slx" to s.epaSlx))
             _autoStatus.value = null
         }
     }

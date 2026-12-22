@@ -127,13 +127,17 @@ object AutomationCodec {
  * надёжнее жёсткого JSONPath).
  */
 object TemplateResolver {
-    private val token = Regex("""\{([A-Za-z_][A-Za-z0-9_.]*)\}""")
+    private val token = Regex("""\{([A-Za-z_][A-Za-z0-9_.|]*)\}""")
 
     /**
      * {name} — из vars; {step.key} — рекурсивное извлечение ключа из JSON-ответа
      * шага ([extract]). Многослойная подстановка (до 3 проходов), чтобы {news}
      * мог содержать {card}.
      */
+    private fun resolveOne(ref: String, vars: Map<String, String>, extract: (String, String) -> String?): String? =
+        vars[ref]
+            ?: ref.substringBefore('.', "").takeIf { it in vars }?.let { base -> extract(vars.getValue(base), ref.substringAfter('.')) }
+
     fun resolve(template: String, vars: Map<String, String>, extract: (stepJson: String, key: String) -> String?): String {
         var s = template
         repeat(3) {
@@ -141,11 +145,11 @@ object TemplateResolver {
             var last = 0
             var changed = false
             for (m in token.findAll(s)) {
-                val name = m.groupValues[1]
-                val value = vars[name]
-                    ?: name.substringBefore('.', "").takeIf { it in vars }?.let { base ->
-                        extract(vars.getValue(base), name.substringAfter('.'))
-                    }
+                val expr = m.groupValues[1]
+                val primary = expr.substringBefore('|')
+                val fallback = expr.substringAfter('|', "").takeIf { '|' in expr }
+                val value = resolveOne(primary, vars, extract)
+                    ?: fallback?.let { resolveOne(it, vars, extract) ?: it }
                 if (value != null) {
                     sb.append(s, last, m.range.first).append(value)
                     last = m.range.last + 1

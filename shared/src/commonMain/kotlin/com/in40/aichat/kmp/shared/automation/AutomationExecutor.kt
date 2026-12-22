@@ -20,9 +20,10 @@ class AutomationExecutor(
         data class Failed(val stepId: String, val message: String, val log: List<String>) : Result
     }
 
-    suspend fun run(plan: AutomationPlan, inputs: Map<String, String>): Result {
+    suspend fun run(plan: AutomationPlan, inputs: Map<String, String>, extraVars: Map<String, String> = emptyMap()): Result {
         val vars = LinkedHashMap<String, String>()
         plan.params.forEach { p -> vars[p.name] = inputs[p.name]?.takeIf { it.isNotBlank() } ?: p.default }
+        vars += extraVars
         val log = mutableListOf<String>()
 
         for ((n, step) in plan.steps.withIndex()) {
@@ -39,6 +40,7 @@ class AutomationExecutor(
                             return Result.Failed(step.id, out.take(300), log)
                         }
                         vars[step.id] = out
+                        com.in40.aichat.kmp.shared.util.AppLog.add("auto ${step.tool} → ${out.take(200)}")
                         log += "$tag ${step.tool}: ${out.length} символов"
                     }
                     is AutoStep.Llm -> {

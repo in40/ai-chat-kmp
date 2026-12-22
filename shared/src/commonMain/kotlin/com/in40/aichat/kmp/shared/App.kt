@@ -749,15 +749,36 @@ private fun ChatScreen(
                     val autoResult by chat.autoResult.collectAsState()
                     chat.automationPlans().forEach { (title, raw) ->
                         val plan = com.in40.aichat.kmp.shared.automation.AutomationCodec.decode(raw)
-                        Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                            shape = MaterialTheme.shapes.medium,
+                            tonalElevation = 2.dp,
+                        ) {
+                        Column(Modifier.fillMaxWidth().padding(12.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f)) {
-                                    Text(title, style = MaterialTheme.typography.bodyMedium)
-                                    Text("или вводом: /" + title + ": <" +
-                                        (plan?.params?.firstOrNull()?.label?.lowercase() ?: "параметр") + ">",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(title, style = MaterialTheme.typography.titleSmall,
+                                    modifier = Modifier.weight(1f))
+                                IconButton(onClick = { chat.deleteAutomation(title) }, modifier = Modifier.size(28.dp)) {
+                                    Icon(Icons.Filled.Delete, "Удалить", modifier = Modifier.size(16.dp))
                                 }
+                            }
+                            Text("или вводом: /" + title + ": <" +
+                                (plan?.params?.firstOrNull()?.label?.lowercase() ?: "параметр") + ">",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Spacer(Modifier.height(6.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                TextButton(onClick = {
+                                    if (autoRunRaw == raw) autoRunRaw = null
+                                    else {
+                                        autoRunRaw = raw
+                                        autoInputs = (plan?.params ?: emptyList())
+                                            .associate { it.name to it.default }
+                                    }
+                                }) { Text(if (autoRunRaw == raw) "Свернуть" else "▶ Запустить") }
+                                Spacer(Modifier.width(4.dp))
+                                Text("Исполнитель:", style = MaterialTheme.typography.labelSmall)
+                                Spacer(Modifier.width(4.dp))
                                 // «Исполнитель» llm-шагов: ИФТ / внешняя модель / активная цель диалога
                                 listOf("flow" to "ИФТ", "model" to "Модель", "active" to "Актив.")
                                     .forEach { (ex, label) ->
@@ -767,17 +788,6 @@ private fun ChatScreen(
                                             label = { Text(label, style = MaterialTheme.typography.labelSmall) },
                                         )
                                     }
-                                TextButton(onClick = {
-                                    if (autoRunRaw == raw) autoRunRaw = null
-                                    else {
-                                        autoRunRaw = raw
-                                        autoInputs = (plan?.params ?: emptyList())
-                                            .associate { it.name to it.default }
-                                    }
-                                }) { Text(if (autoRunRaw == raw) "Свернуть" else "Запустить") }
-                                IconButton(onClick = { chat.deleteAutomation(title) }, modifier = Modifier.size(28.dp)) {
-                                    Icon(Icons.Filled.Delete, "Удалить", modifier = Modifier.size(16.dp))
-                                }
                             }
                             if (autoRunRaw == raw && plan != null) {
                                 plan.params.forEach { pr ->
@@ -794,6 +804,7 @@ private fun ChatScreen(
                                     modifier = Modifier.padding(top = 4.dp),
                                 ) { Text("Выполнить") }
                             }
+                        }
                         }
                     }
                     autoStatus?.let {
