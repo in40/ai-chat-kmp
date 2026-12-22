@@ -242,6 +242,9 @@ class ChatController(
             com.in40.aichat.kmp.shared.automation.AutomationCodec.decode(raw)?.title?.let { it to raw }
         }
 
+    fun automationPlanOf(raw: String): com.in40.aichat.kmp.shared.automation.AutomationPlan? =
+        com.in40.aichat.kmp.shared.automation.AutomationCodec.decode(raw)
+
     fun addAutomation(planRaw: String) =
         settingsRepo.update { it.copy(automations = it.automations + planRaw) }
 
@@ -335,6 +338,8 @@ class ChatController(
             com.in40.aichat.kmp.shared.net.ToolDef(
                 name = "run_automation_${i + 1}",
                 description = "Запускает пользовательскую автоматизацию «${plan.title}». " +
+                    "ОБЯЗАТЕЛЬНО используй этот инструмент, когда пользователь просит «${plan.title}» " +
+                    "или описывает такую задачу, — вместо обычного ответа текстом. " +
                     "Параметры: " + plan.params.joinToString("; ") { "${it.name} — ${it.label}" } +
                     ". Возвращает JSON с собранными данными (карточка клиента, новости).",
                 parametersJson = """{"type":"object","properties":{""" +

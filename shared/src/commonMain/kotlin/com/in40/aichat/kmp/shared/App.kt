@@ -321,6 +321,23 @@ private fun ChatScreen(
     val focus = LocalFocusManager.current
     val sendEnabled = (input.isNotBlank() || staged.isNotEmpty()) && !streaming && !recording
     fun doSend() {
+        // /НазваниеАвтоматизации: аргумент — детерминированный запуск без усмотрения модели.
+        val m = Regex("^/([^:]+?)(?::\\s*(.*))?$").find(input.trim())
+        if (m != null) {
+            val name = m.groupValues[1].trim()
+            val arg = m.groupValues[2].trim()
+            val hit = chat.automationPlans().firstOrNull { it.first.equals(name, ignoreCase = true) }
+            if (hit != null) {
+                val plan = chat.automationPlanOf(hit.second)
+                val inputs = (plan?.params ?: emptyList()).mapIndexed { i, pr ->
+                    pr.name to (if (i == 0 && arg.isNotBlank()) arg else pr.default)
+                }.toMap()
+                chat.runAutomation(hit.second, inputs, scope)
+                input = ""
+                focus.clearFocus()
+                return
+            }
+        }
         chat.send(input, scope, msgTarget, staged)
         staged = emptyList()
         input = ""
@@ -736,8 +753,13 @@ private fun ChatScreen(
                         val plan = com.in40.aichat.kmp.shared.automation.AutomationCodec.decode(raw)
                         Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(title, style = MaterialTheme.typography.bodyMedium,
-                                    modifier = Modifier.weight(1f))
+                                Column(Modifier.weight(1f)) {
+                                    Text(title, style = MaterialTheme.typography.bodyMedium)
+                                    Text("или вводом: /" + title + ": <" +
+                                        (plan?.params?.firstOrNull()?.label?.lowercase() ?: "параметр") + ">",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
                                 // «Исполнитель» llm-шагов: ИФТ / внешняя модель / активная цель диалога
                                 listOf("flow" to "ИФТ", "model" to "Модель", "active" to "Актив.")
                                     .forEach { (ex, label) ->
