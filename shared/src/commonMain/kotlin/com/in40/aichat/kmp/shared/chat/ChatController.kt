@@ -265,12 +265,28 @@ class ChatController(
     }
 
     /**
+     * Ключ по URL: внутренний контур (chcp-if.test) — внутренний ключ, бенч
+     * (sorokinonline) — бенчевый. Спасает от устаревшего сохранённого значения
+     * после обновления (настройки при -r установке не сбрасываются).
+     */
+    private fun langflowKeyFor(s: AppSettings): String {
+        val internal = "chcp-if" in s.langflowUrl || "vtb.ru" in s.langflowUrl
+        return when {
+            internal && (s.langflowKey.isBlank() || s.langflowKey == com.in40.aichat.kmp.shared.settings.SettingsDefaults.LANGFLOW_KEY_BENCH) ->
+                com.in40.aichat.kmp.shared.settings.SettingsDefaults.LANGFLOW_KEY
+            !internal && s.langflowKey == com.in40.aichat.kmp.shared.settings.SettingsDefaults.LANGFLOW_KEY ->
+                com.in40.aichat.kmp.shared.settings.SettingsDefaults.LANGFLOW_KEY_BENCH
+            else -> s.langflowKey
+        }
+    }
+
+    /**
      * Свободный вопрос через ИФТ-флоу по контракту v1: input_value — JSON-строка
      * {"q": вопрос, "tools": []} (пустой tools = просто ответ текстом), через туннель.
      */
     private suspend fun flowAsk(s: AppSettings, question: String): String =
         LangflowClient().run(
-            s.langflowUrl, s.langflowKey, s.langflowFlowId,
+            s.langflowUrl, langflowKeyFor(s), s.langflowFlowId,
             kotlinx.serialization.json.buildJsonObject {
                 put("q", question)
                 put("tools", kotlinx.serialization.json.buildJsonArray { })
@@ -475,7 +491,7 @@ class ChatController(
                 AppLog.add("send → ИФТ ${s.langflowUrl} flow=${s.langflowFlowId} tunnel=${if (tunnel != null) "SDK" else "НЕТ"}")
                 runCatching {
                     IftFrontendTools(LangflowClient(), dispatcher).run(
-                        s.langflowUrl, s.langflowKey, s.langflowFlowId, session,
+                        s.langflowUrl, langflowKeyFor(s), s.langflowFlowId, session,
                         trimmed, toolDefs, { status -> _status.value = status },
                         files = msgs.lastOrNull { it.role == Role.USER }?.files.orEmpty(),
                         tunnel = tunnel,
