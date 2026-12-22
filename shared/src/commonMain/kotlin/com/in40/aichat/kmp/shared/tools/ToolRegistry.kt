@@ -10,19 +10,26 @@ object ToolRegistry {
         parametersJson = """{"type":"object","properties":{"query":{"type":"string","description":"поисковый запрос"},"count":{"type":"integer","description":"число результатов, 3-6"}},"required":["query"]}""",
     )
     private val DATE = ToolDef(
-        name = McpToolClient.TOOL_DATE,
-        description = "Текущие дата и время на устройстве.",
+        name = ToolDispatcher.TOOL_DATE,
+        description = "Возвращает текущие дату, время и часовой пояс устройства. " +
+            "Вызывать, когда точная текущая дата/время нужны, а в диалоге они " +
+            "неизвестны, устарели или вызывают сомнение.",
         parametersJson = """{"type":"object","properties":{}}""",
     )
     private val EPA_CLIENT = ToolDef(
         name = ToolDispatcher.TOOL_EPA_CLIENT,
-        description = "Карточка клиента из EPA (ИФТ) по slxId: ФИО, статус, продукты. Доступно только внутри контейнера WorksPad.",
-        parametersJson = """{"type":"object","properties":{"slxId":{"type":"string","description":"SLX идентификатор клиента"}},"required":["slxId"]}""",
+        description = "Возвращает карточку клиента ИФТ по slxId (client-info из " +
+            "внутреннего EPA API через шлюз TYK, под учёткой текущего пользователя). " +
+            "Вызывать, когда в ответе нужны реальные данные конкретного клиента, " +
+            "а в диалоге указан его slxId.",
+        parametersJson = """{"type":"object","properties":{"slxId":{"type":"string","description":"Идентификатор клиента (slxId), например Q6UJ9A5JOJOQ"}},"required":["slxId"]}""",
     )
     private val EPA_SEARCH = ToolDef(
         name = ToolDispatcher.TOOL_EPA_SEARCH,
-        description = "Поиск клиента в EPA (ИФТ) по тексту (ФИО/компания). Доступно только внутри контейнера WorksPad.",
-        parametersJson = """{"type":"object","properties":{"searchText":{"type":"string"}},"required":["searchText"]}""",
+        description = "Ищет компании по названию во внутреннем каталоге ИФТ (CBP, " +
+            "поиск match-all). Вызывать, когда нужно найти контрагента/компанию по " +
+            "названию или проверить точное написание.",
+        parametersJson = """{"type":"object","properties":{"query":{"type":"string","description":"Название или фрагмент названия компании, например «газпром»"}},"required":["query"]}""",
     )
 
     /** Наружный режим (без MAM-контейнера): только интернет-инструменты. */

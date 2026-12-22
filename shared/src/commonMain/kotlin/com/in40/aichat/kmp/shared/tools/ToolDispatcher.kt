@@ -24,6 +24,7 @@ class ToolDispatcher(
     suspend fun execute(name: String, argumentsJson: String): String = when (name) {
         TOOL_EPA_CLIENT -> epaClientInfo(argumentsJson)
         TOOL_EPA_SEARCH -> epaSearch(argumentsJson)
+        TOOL_DATE -> com.in40.aichat.kmp.shared.net.nowLine() // боевой DateTool — локально, не MCP
         else -> mcp.execute(name, argumentsJson)
     }
 
@@ -34,7 +35,8 @@ class ToolDispatcher(
     }
 
     private suspend fun epaSearch(argumentsJson: String): String {
-        val q = arg(argumentsJson, "searchText") ?: return "epa_search: пустой запрос"
+        val q = arg(argumentsJson, "query") ?: arg(argumentsJson, "searchText")
+        if (q.isNullOrBlank()) return "search_companies: не указан query"
         // Боевой контракт: шаблон {q} + Bearer Jwt (греем карточкой клиента).
         val (code, text) = epa.companySearch(epaSearchUrl, q, warmUrl = cardUrl(epaApi, defaultSlx))
         return if (code in 200..299) text else "EPA HTTP $code: ${text.take(200)}"
@@ -55,7 +57,8 @@ class ToolDispatcher(
         }.getOrNull()
 
     companion object {
-        const val TOOL_EPA_CLIENT = "epa_client_info"
-        const val TOOL_EPA_SEARCH = "epa_search"
+        const val TOOL_DATE = "get_current_datetime"
+        const val TOOL_EPA_CLIENT = "get_client_data"
+        const val TOOL_EPA_SEARCH = "search_companies"
     }
 }
