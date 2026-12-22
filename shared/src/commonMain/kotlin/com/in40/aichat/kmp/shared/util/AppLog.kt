@@ -17,11 +17,15 @@ object AppLog {
     private val _lines = MutableStateFlow<List<String>>(emptyList())
     val lines: StateFlow<List<String>> = _lines.asStateFlow()
 
+    /** Дуп в logcat (tag KmpAppLog) — читать с телефона без разблокировки UI. */
+    var logcatMirror: ((String) -> Unit)? = null
+
     fun add(msg: String) {
         val stamp = Clock.System.now()
             .toLocalDateTime(kotlinx.datetime.TimeZone.currentSystemDefault())
         val line = "%02d:%02d:%02d %s".format(stamp.hour, stamp.minute, stamp.second, msg)
         _lines.value = (_lines.value + line).takeLast(MAX_LINES)
+        logcatMirror?.invoke(line)
     }
 
     fun clear() { _lines.value = emptyList() }
