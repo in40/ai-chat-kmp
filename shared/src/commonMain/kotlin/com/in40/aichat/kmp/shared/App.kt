@@ -698,7 +698,7 @@ private fun ChatScreen(
             onDismissRequest = { templatesOpen = false },
             title = { Text("Сценарии") },
             text = {
-                Column {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
                     if (slotMap.isNotEmpty()) {
                         Text(
                             "Из диалога: " + slotMap.entries.joinToString(" · ") { "${it.key}=${it.value}" },
@@ -721,8 +721,7 @@ private fun ChatScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    // Список скроллится, если сценариев много и они не влезают.
-                    Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    // Скролл всего диалога — шаблоны и «Автоматизации» всегда достижимы.
                         tpls.forEach { tpl ->
                             // Подстановка слотов из диалога; неразрешённые — явной пометкой.
                             val filled = ContextExtractor.fill(tpl, slotMap)
@@ -744,7 +743,6 @@ private fun ChatScreen(
                                     .padding(vertical = 8.dp, horizontal = 4.dp),
                             )
                         }
-                    }
                     HorizontalDivider(Modifier.padding(vertical = 8.dp))
                     Text("Автоматизации", style = MaterialTheme.typography.titleSmall)
                     val autoStatus by chat.autoStatus.collectAsState()
