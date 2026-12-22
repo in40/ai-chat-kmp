@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Trust anchors: the system store plus the Russian Trusted Root CA (Минцифры), which
+  chains the WorksPad servers in the ИФТ contour. Accept-any trust is never used.
+  The internal Langflow test bench serves a fake ingress certificate; that host is
+  handled by an explicit certificate pin in code (WorksPadMamManager), not here.
+  Cleartext is disabled: every endpoint is https.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="@raw/russian_trusted_root_ca" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>
