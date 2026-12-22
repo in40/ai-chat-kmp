@@ -22,6 +22,8 @@ data class AppSettings(
     /** Чем уточнять слоты: 0 — внешняя модель, 1 — флоу ИФТ, 2 — активная в сессии. */
     val extractionTarget: Int = 2,
     val extractionTimeoutSec: Int = 120,
+    /** Экстракция слотов без reasoning (Qwen3 enable_thinking=false). */
+    val extractionNoThinking: Boolean = false,
     /** Потолок голосовой записи в секундах (лимит STT-эндпоинта). */
     val voiceMaxSeconds: Int = 60,
     /** Кнопка отправки по умолчанию: false — синяя (ИФТ-флоу), true — зелёная (модель). */
@@ -178,6 +180,7 @@ class SettingsRepository(private val store: SettingsStore) {
             "settings.contextFallback" to b(settings.contextFallback),
             "settings.extractionTarget" to settings.extractionTarget.toString(),
             "settings.extractionTimeoutSec" to settings.extractionTimeoutSec.toString(),
+            "settings.extractionNoThinking" to b(settings.extractionNoThinking),
             "settings.voiceMaxSeconds" to settings.voiceMaxSeconds.toString(),
             "settings.defaultSendToModel" to b(settings.defaultSendToModel),
             "settings.ttsVoice" to settings.ttsVoice,
@@ -245,6 +248,7 @@ class SettingsRepository(private val store: SettingsStore) {
             contextFallback = bl("settings.contextFallback", true),
             extractionTarget = i("settings.extractionTarget", 2),
             extractionTimeoutSec = i("settings.extractionTimeoutSec", 120),
+            extractionNoThinking = bl("settings.extractionNoThinking", false),
             voiceMaxSeconds = i("settings.voiceMaxSeconds", 60),
             defaultSendToModel = bl("settings.defaultSendToModel", false),
             ttsVoice = s("settings.ttsVoice", "irina"),

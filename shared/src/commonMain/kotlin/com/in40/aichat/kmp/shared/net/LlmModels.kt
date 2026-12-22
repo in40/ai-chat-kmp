@@ -37,6 +37,8 @@ data class ChatRequest(
     val temperature: Double = 0.7,
     val maxTokens: Int = 65536,
     val tools: List<ToolDef> = emptyList(),
+    /** Qwen3: отключить reasoning (chat_template_kwargs.enable_thinking=false). */
+    val noThinking: Boolean = false,
 )
 
 /** События стрима ответа — тот же контракт, что в Android-приложении. */

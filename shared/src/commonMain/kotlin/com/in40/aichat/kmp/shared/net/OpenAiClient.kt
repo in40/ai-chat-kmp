@@ -41,6 +41,9 @@ class OpenAiClient(private val http: HttpClient = defaultClient()) {
             put("temperature", request.temperature)
             put("max_tokens", request.maxTokens)
             put("stream", true)
+            if (request.noThinking) putJsonObject("chat_template_kwargs") {
+                put("enable_thinking", false)
+            }
             putJsonArray("messages") {
                 request.messages.forEach { m ->
                     addJsonObject {

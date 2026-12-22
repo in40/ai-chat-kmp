@@ -1352,6 +1352,7 @@ private fun SettingsScreen(
                 (if (saved.contextExtractionMode == 3) "Т+М ✓" else "Т+М") to { upd { it.copy(contextExtractionMode = 3) } },
             ))
             switchRow("«определи из контекста»", saved.contextFallback) { v -> upd { it.copy(contextFallback = v) } }
+            switchRow("Экстракция без reasoning", saved.extractionNoThinking) { v -> upd { it.copy(extractionNoThinking = v) } }
             pick("Уточнять чем:", listOf(
                 (if (saved.extractionTarget == 0) "Модель ✓" else "Модель") to { upd { it.copy(extractionTarget = 0) } },
                 (if (saved.extractionTarget == 1) "ИФТ ✓" else "ИФТ") to { upd { it.copy(extractionTarget = 1) } },

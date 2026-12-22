@@ -197,7 +197,7 @@ class ChatController(
                     sb.append(flowAsk(s, prompt))
                 } else {
                     client.streamChat(
-                        ChatRequest(s.baseUrl, s.apiKey, s.model, listOf(ChatMessage(Role.USER, prompt)), maxTokens = s.maxTokens)
+                        ChatRequest(s.baseUrl, s.apiKey, s.model, listOf(ChatMessage(Role.USER, prompt)), maxTokens = s.maxTokens, noThinking = s.extractionNoThinking)
                     ).collect { ev -> if (ev is ChatEvent.Content) sb.append(ev.text) }
                 }
             }
