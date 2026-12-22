@@ -10,7 +10,7 @@ data class AppSettings(
     val apiKey: String,
     val model: String,
     val temperature: Double = 0.7,
-    val maxTokens: Int = 1024,
+    val maxTokens: Int = 65536,
     val systemPrompt: String = SettingsDefaults.SYSTEM_PROMPT,
     /** 0 — системная, 1 — светлая, 2 — тёмная. */
     val themeMode: Int = 0,
@@ -234,7 +234,7 @@ class SettingsRepository(private val store: SettingsStore) {
             apiKey = s("settings.apiKey", d.apiKey),
             model = s("settings.model", d.model),
             temperature = d0("settings.temperature", 0.7),
-            maxTokens = i("settings.maxTokens", 1024),
+            maxTokens = i("settings.maxTokens", 65536),
             systemPrompt = s("settings.systemPrompt", SettingsDefaults.SYSTEM_PROMPT),
             themeMode = i("settings.themeMode", 0),
             searchEnabled = bl("settings.searchEnabled", true),

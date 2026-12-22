@@ -35,7 +35,7 @@ data class ChatRequest(
     val model: String,
     val messages: List<ChatMessage>,
     val temperature: Double = 0.7,
-    val maxTokens: Int = 1024,
+    val maxTokens: Int = 65536,
     val tools: List<ToolDef> = emptyList(),
 )
 

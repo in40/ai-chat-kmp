@@ -23,6 +23,7 @@ import com.in40.aichat.kmp.shared.tools.ToolDispatcher
 import com.in40.aichat.kmp.shared.tools.ToolRegistry
 import com.in40.aichat.kmp.shared.util.ContextExtractor
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.serialization.json.put
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -193,7 +194,7 @@ class ChatController(
         val outcome = runCatching {
             kotlinx.coroutines.withTimeout(s.extractionTimeoutSec * 1000L) {
                 if (useFlow) {
-                    sb.append(LangflowClient().run(s.langflowUrl, s.langflowKey, s.langflowFlowId, prompt, session))
+                    sb.append(flowAsk(s, prompt))
                 } else {
                     client.streamChat(
                         ChatRequest(s.baseUrl, s.apiKey, s.model, listOf(ChatMessage(Role.USER, prompt)), maxTokens = s.maxTokens)
@@ -263,6 +264,20 @@ class ChatController(
         })
     }
 
+    /**
+     * Свободный вопрос через ИФТ-флоу по контракту v1: input_value — JSON-строка
+     * {"q": вопрос, "tools": []} (пустой tools = просто ответ текстом), через туннель.
+     */
+    private suspend fun flowAsk(s: AppSettings, question: String): String =
+        LangflowClient().run(
+            s.langflowUrl, s.langflowKey, s.langflowFlowId,
+            kotlinx.serialization.json.buildJsonObject {
+                put("q", question)
+                put("tools", kotlinx.serialization.json.buildJsonArray { })
+            }.toString(),
+            session, tunnel = mam.tunnelClient(),
+        )
+
     /** LLM-шаги автоматизаций: исполнитель из плана (ИФТ/внешняя/активная цель). */
     private fun automationLlm(): suspend (String, String) -> String {
         val s = settingsRepo.settings.value
@@ -271,16 +286,13 @@ class ChatController(
                 (automationExecFlow == "active" && lastTarget != "model")
             val sb = StringBuilder()
             if (useFlow) {
-                sb.append(LangflowClient().run(
-                    s.langflowUrl, s.langflowKey, s.langflowFlowId,
-                    sys + "\n\n" + prompt, session, tunnel = mam.tunnelClient(),
-                ))
+                sb.append(flowAsk(s, sys + "\n\n" + prompt))
             } else {
                 client.streamChat(
                     ChatRequest(
                         s.baseUrl, s.apiKey, s.model,
                         listOf(ChatMessage(Role.SYSTEM, sys), ChatMessage(Role.USER, prompt)),
-                        maxTokens = 4000,
+                        maxTokens = s.maxTokens,
                     ),
                 ).collect { ev -> if (ev is ChatEvent.Content) sb.append(ev.text) }
             }
@@ -381,7 +393,7 @@ class ChatController(
                         ChatMessage(Role.SYSTEM, "Ты — составитель планов автоматизации. Отвечай только валидным JSON."),
                         ChatMessage(Role.USER, meta),
                     ),
-                    maxTokens = 1200,
+                    maxTokens = s.maxTokens,
                 ),
             ).collect { ev -> if (ev is ChatEvent.Content) sb.append(ev.text) }
             val raw = sb.toString().trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
