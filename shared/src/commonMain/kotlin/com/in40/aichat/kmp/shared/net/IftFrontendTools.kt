@@ -51,6 +51,7 @@ class IftFrontendTools(
         }.toString()
         repeat(MAX_ROUNDS) {
             val text = langflow.run(url, apiKey, flowId, inputValue, session, files, tunnel)
+            com.in40.aichat.kmp.shared.util.AppLog.add("ИФТ ответ ← ${text.take(300)}")
             val calls = parseToolCalls(text) ?: return text
             val results = buildJsonArray {
                 calls.forEach { c ->
