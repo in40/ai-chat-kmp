@@ -215,38 +215,51 @@ object DashboardHtml {
 
     private fun renderValue(raw: String): String {
         val el = runCatching { Json.parseToJsonElement(raw.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim()) }.getOrNull()
-        when (el) {
-            is JsonArray -> {
-                val objs = el.mapNotNull { it as? JsonObject }
-                if (objs.isNotEmpty()) {
-                    val headers = objs.flatMap { it.keys }.distinct()
-                    val sb = StringBuilder("<table><tr>")
-                    headers.forEach { sb.append("<th>").append(esc(it)).append("</th>") }
-                    sb.append("</tr>")
-                    objs.forEach { o ->
-                        sb.append("<tr>")
-                        headers.forEach { h -> sb.append("<td>").append(esc(o.str(h).orEmpty())).append("</td>") }
-                        sb.append("</tr>")
-                    }
-                    return sb.append("</table>").toString()
-                }
-                val sb = StringBuilder("<table>")
-                el.forEach { v -> sb.append("<tr><td>").append(esc(plain(v))).append("</td></tr>") }
-                return sb.append("</table>").toString()
-            }
-            is JsonObject -> {
-                val sb = StringBuilder("<table>")
-                el.forEach { (k, v) -> sb.append("<tr><th>").append(esc(k)).append("</th><td>").append(esc(plain(v))).append("</td></tr>") }
-                return sb.append("</table>").toString()
-            }
-            else -> return "<pre>" + esc(raw) + "</pre>"
-        }
+            ?: return "<pre>" + esc(cut(raw)) + "</pre>"
+        return cell(el)
     }
 
-    private fun plain(v: kotlinx.serialization.json.JsonElement): String = when (v) {
+    /** Рекурсивный рендер: вложенные объекты/массивы — вложенными таблицами, не сырым JSON. */
+    private fun cell(v: kotlinx.serialization.json.JsonElement): String = when (v) {
+        is JsonObject -> {
+            if (v.isEmpty()) return "<span style='color:#888'>—</span>"
+            val sb = StringBuilder("<table>")
+            v.forEach { (k, e) -> sb.append("<tr><th>").append(esc(k)).append("</th><td>").append(cell(e)).append("</td></tr>") }
+            sb.append("</table>").toString()
+        }
+        is JsonArray -> {
+            if (v.isEmpty()) return "<span style='color:#888'>—</span>"
+            val objs = v.mapNotNull { it as? JsonObject }
+            if (objs.size == v.size) {
+                val headers = objs.flatMap { it.keys }.distinct().take(8)
+                val sb = StringBuilder("<table><tr>")
+                headers.forEach { sb.append("<th>").append(esc(it)).append("</th>") }
+                sb.append("</tr>")
+                objs.take(50).forEach { o ->
+                    sb.append("<tr>")
+                    headers.forEach { h ->
+                        val hv = o[h]
+                        sb.append("<td>").append(if (hv == null || hv is JsonPrimitive) esc(plain(hv)) else cell(hv)).append("</td>")
+                    }
+                    sb.append("</tr>")
+                }
+                sb.append("</table>").toString()
+            } else {
+                val sb = StringBuilder("<table>")
+                v.take(50).forEach { e -> sb.append("<tr><td>").append(cell(e)).append("</td></tr>") }
+                sb.append("</table>").toString()
+            }
+        }
+        else -> "<span style='word-break:break-word'>" + esc(cut(plain(v))) + "</span>"
+    }
+
+    private fun plain(v: kotlinx.serialization.json.JsonElement?): String = when (v) {
+        null -> ""
         is JsonPrimitive -> v.contentOrNull ?: v.content
         else -> v.toString()
     }
+
+    private fun cut(s: String): String = if (s.length > 400) s.take(400) + "…" else s
 
     private fun JsonObject.str(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
 
