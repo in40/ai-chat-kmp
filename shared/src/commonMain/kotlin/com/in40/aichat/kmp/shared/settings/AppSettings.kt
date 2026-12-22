@@ -84,7 +84,10 @@ object SettingsDefaults {
     const val EPA_CLIENT_ID = "tuz_if_pcacib_gnai@app.b2c.vtb.ru"
     const val EPA_CLIENT_SECRET = "AM4#6LRccsMnvefCZjh2IOjg!vm2wki@sKpwz9SXA9Be4JIZ7CEAXvt#leY0xgqx"
     const val LANGFLOW_URL = "https://langflow-ui.chcp-if.test.vtb.ru"
-    const val LANGFLOW_KEY = "sk-q1y_ww4OUICwc-laBKuTbwlTUJuYrxgw888qgclAr08"
+    // Внутренний ИФТ Langflow (langflow-ui.chcp-if.test) — свой ключ; бенч-ключ
+    // (sk-q1y_…) годится только для langflow2.sorokinonline.com.
+    const val LANGFLOW_KEY = "sk-o31k9PyX_JSga1QjwscgGVGVWggFgOHaKy7ezFp4lI8"
+    const val LANGFLOW_KEY_BENCH = "sk-q1y_ww4OUICwc-laBKuTbwlTUJuYrxgw888qgclAr08"
     const val LANGFLOW_FLOW_ID = "a46fe6ea-2604-4ad6-b333-eb11fb7c088e"
     const val MAM_SERVER = "https://wpadpx-ift.vtb.ru"
     const val MAM_LOGIN = "vtb70169393"
