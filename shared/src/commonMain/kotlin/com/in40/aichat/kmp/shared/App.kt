@@ -319,7 +319,7 @@ private fun ChatScreen(
                     }.onSuccess { text ->
                         if (text.isNotBlank()) {
                             if (settingsRepo.settings.value.sttAutoSend && !streaming) {
-                                chat.send(text, scope, msgTarget)
+                                chat.send(text, scope, "flow") // STT — всегда флоу ИФТ (боевой контракт)
                             } else {
                                 input = (input + " " + text).trim()
                             }

@@ -184,10 +184,19 @@ class EpaClient(private val mam: MamBridge, private val settings: EpaSettings = 
         return null
     }
 
-    private suspend fun httpClient(url: String = ""): HttpClient =
-        tunnelHttpClient(proxy = mam.proxy(), withCookies = false, pin = isPinHost(url))
-    private suspend fun cookieClient(): HttpClient =
-        tunnelHttpClient(proxy = mam.proxy(), withCookies = true, pin = false)
+    private suspend fun httpClient(url: String = ""): HttpClient {
+        val proxy = mam.proxy()
+        if (proxy == null) com.in40.aichat.kmp.shared.util.AppLog.add(
+            "EPA: тоннель WorksPad НЕ поднят — прямой запрос к ${url.take(80)} (вне контура не пройдёт)",
+        )
+        return tunnelHttpClient(proxy = proxy, withCookies = false, pin = isPinHost(url))
+    }
+
+    private suspend fun cookieClient(): HttpClient {
+        val proxy = mam.proxy()
+        if (proxy == null) com.in40.aichat.kmp.shared.util.AppLog.add("EPA: тоннель НЕ поднят (cookieClient)")
+        return tunnelHttpClient(proxy = proxy, withCookies = true, pin = false)
+    }
 
     private fun nowMs(): Long = kotlinx.datetime.Clock.System.now().toEpochMilliseconds()
 }
