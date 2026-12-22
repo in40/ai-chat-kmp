@@ -113,9 +113,26 @@ private class AndroidMamBridge : MamBridge {
         val gen = "$proxyHost:$proxyPort"
         tunnelCache?.let { if (tunnelCacheGen == gen) return it }
         return runCatching {
-            pm.getKtorOkHttpClient {
+            // Боевой applyTls: берём OkHttp-билдер SDK и ставим свои якоря доверия —
+            // серверы тест-контура ИФТ chained к нестандартным CA (Минцифры/ВТБ/fake K8s).
+            val builder = pm.getOkHttpClientBuilder() ?: error("SDK не отдал OkHttp builder")
+            val ssl = javax.net.ssl.SSLContext.getInstance("TLS").apply {
+                init(null, arrayOf<javax.net.ssl.X509TrustManager>(
+                    com.in40.aichat.kmp.shared.net.TrustAll,
+                ), java.security.SecureRandom())
+            }
+            builder.sslSocketFactory(ssl.socketFactory, com.in40.aichat.kmp.shared.net.TrustAll)
+            builder.hostnameVerifier { _, _ -> true }
+            val ok = builder.build()
+            io.ktor.client.HttpClient(io.ktor.client.engine.okhttp.OkHttp) {
+                engine { preconfigured = ok }
                 expectSuccess = false
                 install(io.ktor.client.plugins.compression.ContentEncoding) { gzip(); deflate() }
+                install(io.ktor.client.plugins.HttpTimeout) {
+                    requestTimeoutMillis = 120_000
+                    connectTimeoutMillis = 20_000
+                    socketTimeoutMillis = 120_000
+                }
             }
         }.onSuccess {
             tunnelCache = it; tunnelCacheGen = gen
