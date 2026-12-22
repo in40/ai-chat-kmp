@@ -733,6 +733,15 @@ private fun ChatScreen(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(title, style = MaterialTheme.typography.bodyMedium,
                                     modifier = Modifier.weight(1f))
+                                // «Исполнитель» llm-шагов: ИФТ / внешняя модель / активная цель диалога
+                                listOf("flow" to "ИФТ", "model" to "Модель", "active" to "Актив.")
+                                    .forEach { (ex, label) ->
+                                        FilterChip(
+                                            selected = plan?.executor == ex,
+                                            onClick = { chat.setAutomationExecutor(title, ex) },
+                                            label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+                                        )
+                                    }
                                 TextButton(onClick = {
                                     if (autoRunRaw == raw) autoRunRaw = null
                                     else {

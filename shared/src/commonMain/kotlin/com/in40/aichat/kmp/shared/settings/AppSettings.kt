@@ -100,6 +100,7 @@ object SettingsDefaults {
                 com.in40.aichat.kmp.shared.automation.AutoParam("company", "Компания или slxId"),
                 com.in40.aichat.kmp.shared.automation.AutoParam("period", "Период новостей", "за последний месяц"),
             ),
+            executor = "model",
             steps = listOf(
                 com.in40.aichat.kmp.shared.automation.AutoStep.Tool(
                     "find", "search_companies", mapOf("query" to "{company}"),

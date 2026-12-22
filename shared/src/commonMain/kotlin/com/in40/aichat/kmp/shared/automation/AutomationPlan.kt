@@ -23,6 +23,8 @@ data class AutomationPlan(
     val title: String,
     val params: List<AutoParam>,
     val steps: List<AutoStep>,
+    /** Чем выполнять llm/dashboard-шаги: "flow" — ИФТ, "model" — внешняя, "active" — цель диалога. */
+    val executor: String = "flow",
 )
 
 data class AutoParam(val name: String, val label: String, val default: String = "")
@@ -42,6 +44,7 @@ object AutomationCodec {
 
     fun encode(plan: AutomationPlan): String = buildString {
         append("""{"title":"""); append(quote(plan.title))
+        append(""","executor":"""); append(quote(plan.executor))
         append(""","params":[""")
         append(plan.params.joinToString(",") { """{"name":${quote(it.name)},"label":${quote(it.label)},"default":${quote(it.default)}}""" })
         append("""],"steps":[""")
@@ -82,7 +85,8 @@ object AutomationCodec {
                 else -> null
             }
         }
-        if (title.isBlank() || steps.isEmpty()) null else AutomationPlan(title, params, steps)
+        val executor = (o["executor"] as? JsonPrimitive)?.contentOrNull.orEmpty().ifBlank { "flow" }
+        if (title.isBlank() || steps.isEmpty()) null else AutomationPlan(title, params, steps, executor)
     }.getOrNull()
 
     private fun quote(s: String): String =

@@ -252,6 +252,45 @@ class ChatController(
 
     fun clearAutomationResult() { _autoResult.value = null }
 
+    /** Цель последней отправки в диалоге — для режима «active» у автоматизаций. */
+    private var lastTarget: String? = null
+
+    fun setAutomationExecutor(title: String, executor: String) = settingsRepo.update { st ->
+        st.copy(automations = st.automations.map { raw ->
+            val plan = com.in40.aichat.kmp.shared.automation.AutomationCodec.decode(raw)
+            if (plan?.title == title) com.in40.aichat.kmp.shared.automation.AutomationCodec.encode(plan.copy(executor = executor))
+            else raw
+        })
+    }
+
+    /** LLM-шаги автоматизаций: исполнитель из плана (ИФТ/внешняя/активная цель). */
+    private fun automationLlm(): suspend (String, String) -> String {
+        val s = settingsRepo.settings.value
+        return { sys, prompt ->
+            val useFlow = automationExecFlow == "flow" ||
+                (automationExecFlow == "active" && lastTarget != "model")
+            val sb = StringBuilder()
+            if (useFlow) {
+                sb.append(LangflowClient().run(
+                    s.langflowUrl, s.langflowKey, s.langflowFlowId,
+                    sys + "\n\n" + prompt, session, tunnel = mam.tunnelClient(),
+                ))
+            } else {
+                client.streamChat(
+                    ChatRequest(
+                        s.baseUrl, s.apiKey, s.model,
+                        listOf(ChatMessage(Role.SYSTEM, sys), ChatMessage(Role.USER, prompt)),
+                        maxTokens = 4000,
+                    ),
+                ).collect { ev -> if (ev is ChatEvent.Content) sb.append(ev.text) }
+            }
+            sb.toString()
+        }
+    }
+
+    /** Какой исполнитель выбран у текущего прогона (ставит runAutomation/runAutomationSync). */
+    private var automationExecFlow: String = "flow"
+
     /** Имя инструмента → JSON плана (run_automation_N по порядку списка). */
     private fun automationByName(): Map<String, String> =
         settingsRepo.settings.value.automations.mapIndexed { i, raw ->
@@ -282,22 +321,13 @@ class ChatController(
     private suspend fun runAutomationSync(raw: String, inputs: Map<String, String>): String {
         val plan = com.in40.aichat.kmp.shared.automation.AutomationCodec.decode(raw)
             ?: return "Некорректный план автоматизации"
+        automationExecFlow = plan.executor
         val s = settingsRepo.settings.value
         val epa = EpaClient(mam, EpaClient.EpaSettings(baseUrl = s.epaBase, tokenBase = s.epaTokenBase))
         val dispatcher = ToolDispatcher(McpToolClient(s.mcpUrl, s.mcpKey), epa, s.epaApi, s.epaSearch, s.epaSlx)
         val exec = com.in40.aichat.kmp.shared.automation.AutomationExecutor(
             toolCall = { name, args -> dispatcher.execute(name, args) },
-            llmCall = { sys, prompt ->
-                val sb = StringBuilder()
-                client.streamChat(
-                    ChatRequest(
-                        s.baseUrl, s.apiKey, s.model,
-                        listOf(ChatMessage(Role.SYSTEM, sys), ChatMessage(Role.USER, prompt)),
-                        maxTokens = 4000,
-                    ),
-                ).collect { ev -> if (ev is ChatEvent.Content) sb.append(ev.text) }
-                sb.toString()
-            },
+            llmCall = automationLlm(),
             onProgress = { _autoStatus.value = it },
         )
         return when (val r = exec.run(plan, inputs).also { _autoResult.value = it }) {
@@ -312,23 +342,14 @@ class ChatController(
         val plan = com.in40.aichat.kmp.shared.automation.AutomationCodec.decode(planRaw) ?: return
         _autoResult.value = null
         scope.launch {
-            _autoStatus.value = "Запуск «${'$'}{plan.title}»…"
+            _autoStatus.value = "Запуск «${plan.title}»…"
+            automationExecFlow = plan.executor
             val s = settingsRepo.settings.value
             val epa = EpaClient(mam, EpaClient.EpaSettings(baseUrl = s.epaBase, tokenBase = s.epaTokenBase))
             val dispatcher = ToolDispatcher(McpToolClient(s.mcpUrl, s.mcpKey), epa, s.epaApi, s.epaSearch, s.epaSlx)
             val exec = com.in40.aichat.kmp.shared.automation.AutomationExecutor(
                 toolCall = { name, args -> dispatcher.execute(name, args) },
-                llmCall = { sys, prompt ->
-                    val sb = StringBuilder()
-                    client.streamChat(
-                        ChatRequest(
-                            s.baseUrl, s.apiKey, s.model,
-                            listOf(ChatMessage(Role.SYSTEM, sys), ChatMessage(Role.USER, prompt)),
-                            maxTokens = 4000,
-                        ),
-                    ).collect { ev -> if (ev is ChatEvent.Content) sb.append(ev.text) }
-                    sb.toString()
-                },
+                llmCall = automationLlm(),
                 onProgress = { _autoStatus.value = it },
             )
             _autoResult.value = exec.run(plan, inputs)
@@ -346,7 +367,7 @@ class ChatController(
 - internet_search(аргументы query, count) — поиск в интернете;
 - get_current_datetime() — текущие дата и время.
 Ответь СТРОГО одним JSON без пояснений по схеме:
-{"title":"название","params":[{"name":"latynica","label":"подпись","default":""}],
+{"title":"название","executor":"flow|model|active","params":[{"name":"latynica","label":"подпись","default":""}],
 "steps":[{"id":"s1","tool":"search_companies","args":{"query":"{latynica}"}},
 {"id":"s2","tool":"get_client_data","args":{"slxId":"{s1.slxId}"}},
 {"id":"itog","dashboard":"промпт сборки итога с подстановками {s1} {s2}"}]}
@@ -399,6 +420,7 @@ class ChatController(
             try {
             val s = settingsRepo.settings.value
             val mode = target ?: s.llmMode
+            lastTarget = mode
             var msgs = buildList {
                 add(ChatMessage(Role.SYSTEM, s.systemPrompt))
                 chatRepo.history(sid).forEach { m ->
