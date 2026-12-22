@@ -43,6 +43,10 @@ kotlin {
             implementation(libs.androidx.activity.compose)
             implementation(libs.sqldelight.android.driver)
             implementation(libs.dagger)
+            // WorksPad MAM SDK собран поверх okhttp + ktor-client-okhttp (ProxyManagerImpl):
+            // боевое приложение их объявляет, без них getInstance падает с NoClassDefFoundError.
+            implementation(libs.okhttp)
+            implementation(libs.ktor.client.okhttp)
             implementation(files("libs/workspad-mam-sdk.aar"))
         }
         iosMain.dependencies {
