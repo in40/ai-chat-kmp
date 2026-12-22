@@ -97,19 +97,19 @@ class IftFrontendTools(
         if (arr != null) {
             arr.mapNotNull { e ->
                 val c = e as? JsonObject ?: return@mapNotNull null
-                val n = c["name"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                val n = (c["name"] ?: c["tool"])?.jsonPrimitive?.contentOrNull.orEmpty()
                 if (n.isBlank()) return@mapNotNull null
                 FlowToolCall(idOf(c), n, argsOf(c))
             }.takeIf { it.isNotEmpty() }
         } else {
-            val n = (o["name"] ?: o["tools"])?.jsonPrimitive?.contentOrNull
+            val n = (o["name"] ?: o["tools"] ?: o["tool"])?.jsonPrimitive?.contentOrNull
             if (n.isNullOrBlank()) return null
             listOf(FlowToolCall(idOf(o), n, argsOf(o)))
         }
     }.getOrNull()
 
     private fun argsOf(o: JsonObject): String =
-        o["arguments"]?.let { a -> if (a is JsonPrimitive && a.isString) a.content else a.toString() } ?: "{}"
+        (o["arguments"] ?: o["args"])?.let { a -> if (a is JsonPrimitive && a.isString) a.content else a.toString() } ?: "{}"
 
     private fun idOf(o: JsonObject): String =
         (o["call_id"] ?: o["id"])?.jsonPrimitive?.contentOrNull
