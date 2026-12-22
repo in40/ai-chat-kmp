@@ -56,6 +56,7 @@ class EpaClient(private val mam: MamBridge, private val settings: EpaSettings = 
 
     /** GET [url] с EPA-токеном; 401 → перевыпуск и один повтор. */
     suspend fun callApi(url: String): Pair<Int, String> {
+        com.in40.aichat.kmp.shared.util.AppLog.add("EPA GET ${url.take(120)}")
         var token = obtainToken()
         var (code, text) = get(url, token)
         if (code == 401) {
@@ -103,6 +104,7 @@ class EpaClient(private val mam: MamBridge, private val settings: EpaSettings = 
         .fold({ "Токен получен (${it.length} символов)" }, { "Ошибка: ${it.message ?: it.javaClass.simpleName}" })
 
     private suspend fun obtainToken(force: Boolean = false): String {
+        com.in40.aichat.kmp.shared.util.AppLog.add(if (cached != null) "EPA: токен из кэша" else "EPA: получаем токен (MAM creds)")
         if (!force) cached?.let { if (it.expiresAtMs > nowMs()) return it.value }
         return mutex.withLock {
             if (!force) cached?.let { if (it.expiresAtMs > nowMs()) return@withLock it.value }

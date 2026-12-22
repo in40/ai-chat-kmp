@@ -9,6 +9,7 @@ import com.in40.aichat.kmp.shared.net.ChatEvent
 import com.in40.aichat.kmp.shared.net.IftFrontendTools
 import com.in40.aichat.kmp.shared.net.ChatMessage
 import com.in40.aichat.kmp.shared.net.ChatFile
+import com.in40.aichat.kmp.shared.util.AppLog
 import com.in40.aichat.kmp.shared.net.ChatRequest
 import com.in40.aichat.kmp.shared.net.LangflowClient
 import com.in40.aichat.kmp.shared.net.OpenAiClient
@@ -281,15 +282,20 @@ class ChatController(
             val toolDefs = ToolRegistry.forSettings(s.searchEnabled, epaReady || mam.available)
             if (mode == "flow") {
                 // ИФТ: Frontend Tools поверх Langflow-флоу (tool-цикл ≤5 раундов).
+                // Внутренний контур требует тоннеля WorksPad — боевой Transport.
+                val tunnel = mam.proxy()
+                AppLog.add("send → ИФТ ${s.langflowUrl} flow=${s.langflowFlowId} tunnel=${tunnel ?: "НЕТ"}")
                 runCatching {
                     IftFrontendTools(LangflowClient(), dispatcher).run(
                         s.langflowUrl, s.langflowKey, s.langflowFlowId, session,
                         trimmed, toolDefs, { status -> _status.value = status },
                         files = msgs.lastOrNull { it.role == Role.USER }?.files.orEmpty(),
+                        proxy = tunnel,
                     )
                 }.onSuccess { _streamingText.value = it; ttsHooks?.onDelta(it) }
                     .onFailure { _error.value = it.message }
             } else {
+                AppLog.add("send → внешняя модель ${s.baseUrl} model=${s.model}")
                 var round = 0
                 while (round < 4) {
                     round++

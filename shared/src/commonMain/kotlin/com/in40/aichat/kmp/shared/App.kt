@@ -108,6 +108,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -151,6 +152,7 @@ import kotlin.math.roundToInt
 fun App(buildStamp: String = "dev") {
     val settingsRepo = remember { SettingsRepository(platformSettingsStore()) }
     val saved by settingsRepo.settings.collectAsState()
+    LaunchedEffect(Unit) { com.in40.aichat.kmp.shared.util.AppLog.add("старт: сборка $buildStamp") }
     val dark = when (saved.themeMode) { 1 -> false; 2 -> true; else -> isSystemInDarkTheme() }
     AiChatTheme(darkTheme = dark) {
         var showSettings by remember { mutableStateOf(false) }
@@ -192,6 +194,9 @@ private fun ChatScreen(
     var drawerSearch by remember { mutableStateOf("") }
     var msgTarget by remember {
         mutableStateOf(if (settingsRepo.settings.value.defaultSendToModel) "model" else "flow")
+    }
+    LaunchedEffect(settings.defaultSendToModel) {
+        msgTarget = if (settings.defaultSendToModel) "model" else "flow"
     }
     val recorder = remember { createRecorder() }
     val sttClient = remember { SttClient() }
@@ -892,7 +897,7 @@ private fun SettingsScreen(
             t.contains("{id}") -> t.replace("{id}", s.epaSlx)
             Regex("([?&]slxid=)[^&]*").containsMatchIn(t) ->
                 Regex("([?&]slxid=)[^&]*").replace(t) { it.groupValues[1] + s.epaSlx }
-            else -> "$t?slxid=${'$'}{s.epaSlx}&vtb_orgid=0"
+            else -> "$t?slxid=${s.epaSlx}&vtb_orgid=0"
         }
     }
     @Composable
@@ -1012,8 +1017,8 @@ private fun SettingsScreen(
             field("API key", saved.langflowKey) { v -> upd { s -> s.copy(langflowKey = v) } }
             field("Flow ID", saved.langflowFlowId) { v -> upd { s -> s.copy(langflowFlowId = v) } }
             pick("Кнопка отправки по умолчанию:", listOf(
-                (if (saved.llmMode == "bench") "Модель ✓" else "Модель") to { upd { it.copy(llmMode = "bench") } },
-                (if (saved.llmMode == "flow") "ИФТ ✓" else "ИФТ") to { upd { it.copy(llmMode = "flow") } },
+                (if (!saved.defaultSendToModel) "ИФТ ✓" else "ИФТ") to { upd { it.copy(defaultSendToModel = false) } },
+                (if (saved.defaultSendToModel) "Модель ✓" else "Модель") to { upd { it.copy(defaultSendToModel = true) } },
             ))
 
             Text("EPA (ИФТ)", style = MaterialTheme.typography.titleSmall)
@@ -1142,7 +1147,6 @@ private fun SettingsScreen(
                 )
             }
             switchRow("Кольца вместо точек", saved.statusRings) { v -> upd { it.copy(statusRings = v) } }
-            switchRow("Зелёная кнопка по умолчанию", saved.defaultSendToModel) { v -> upd { it.copy(defaultSendToModel = v) } }
             Text("Режим вывода ответа", style = MaterialTheme.typography.titleSmall)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(saved.answerScrollMode == 1, { upd { it.copy(answerScrollMode = 1) } },
@@ -1213,6 +1217,35 @@ private fun SettingsScreen(
             field("Таймаут экстракции, с", saved.extractionTimeoutSec.toString()) {
                 it.toIntOrNull()?.let { n -> upd { s -> s.copy(extractionTimeoutSec = n) } }
             }
+            // Отладочный лог: видно на телефоне без adb (MAM/EPA/Langflow/отправка).
+            Text("Логи", style = MaterialTheme.typography.titleSmall)
+            val logLines by com.in40.aichat.kmp.shared.util.AppLog.lines.collectAsState()
+            val logScroll = rememberScrollState()
+            LaunchedEffect(logLines.size) { logScroll.scrollTo(logScroll.maxValue) }
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                shape = MaterialTheme.shapes.small,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    Modifier.height(220.dp).verticalScroll(logScroll).padding(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    if (logLines.isEmpty()) Text("пусто", style = MaterialTheme.typography.labelSmall)
+                    logLines.forEach {
+                        Text(it, style = MaterialTheme.typography.labelSmall,
+                            fontFamily = FontFamily.Monospace)
+                    }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val clip = LocalClipboardManager.current
+                Button(onClick = { clip.setText(AnnotatedString(logLines.joinToString("\n"))) }) {
+                    Text("Копировать")
+                }
+                Button(onClick = { com.in40.aichat.kmp.shared.util.AppLog.clear() }) { Text("Очистить") }
+            }
+
             TextButton(onClick = onBack) { Text("Готово") }
         }
     }

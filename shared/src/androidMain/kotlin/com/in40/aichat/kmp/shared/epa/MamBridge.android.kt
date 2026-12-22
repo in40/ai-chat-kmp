@@ -21,7 +21,12 @@ import kotlin.coroutines.resume
 private class AndroidMamBridge : MamBridge {
     private val client: WorksPadMamClient? = runCatching {
         WorksPadMamClient.getInstance(AndroidContext.appContext)
-    }.onFailure { Log.w(TAG, "MAM SDK недоступен", it) }.getOrNull()
+    }.onFailure {
+        Log.w(TAG, "MAM SDK недоступен", it)
+        com.in40.aichat.kmp.shared.util.AppLog.add(
+            "MAM getInstance: ${it.javaClass.simpleName}: ${it.message}",
+        )
+    }.getOrNull()
 
     @Volatile private var authed = false
     @Volatile private var proxyHost = ""
@@ -32,6 +37,7 @@ private class AndroidMamBridge : MamBridge {
     private val authListener = object : AuthListener {
         override fun onSuccess() {
             Log.i(TAG, "auth: SUCCESS")
+            com.in40.aichat.kmp.shared.util.AppLog.add("MAM auth: SUCCESS")
             authed = true
             runCatching { client?.getProxyManager()?.startProxy(proxyListener) }
                 .onFailure { Log.w(TAG, "startProxy threw", it) }
@@ -39,6 +45,7 @@ private class AndroidMamBridge : MamBridge {
 
         override fun onFailure(e: Exception) {
             Log.w(TAG, "auth: FAILURE ${e.javaClass.simpleName}: ${e.message}")
+            com.in40.aichat.kmp.shared.util.AppLog.add("MAM auth: FAILURE ${e.javaClass.simpleName}: ${e.message}")
             authed = false
         }
     }
@@ -46,12 +53,14 @@ private class AndroidMamBridge : MamBridge {
     private val proxyListener = object : ProxyListener {
         override fun onSuccessProxyLaunch(hostname: String, port: Int) {
             Log.i(TAG, "proxy: $hostname:$port")
+            com.in40.aichat.kmp.shared.util.AppLog.add("MAM proxy: $hostname:$port")
             proxyHost = hostname
             proxyPort = port
         }
 
         override fun onProxyError(proxyError: ProxyError) {
             Log.w(TAG, "proxy error: ${proxyError.javaClass.simpleName}")
+            com.in40.aichat.kmp.shared.util.AppLog.add("MAM proxy error: ${proxyError.javaClass.simpleName}")
         }
 
         override fun onSuccessProxyStop() {

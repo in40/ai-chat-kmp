@@ -1,5 +1,6 @@
 package com.in40.aichat.kmp.shared.net
 
+import com.in40.aichat.kmp.shared.util.AppLog
 import io.ktor.client.HttpClient
 import io.ktor.client.request.header
 import io.ktor.client.request.post
@@ -24,7 +25,8 @@ import kotlinx.serialization.json.put
 class LangflowClient(private val http: HttpClient = OpenAiClient.defaultClient()) {
 
     suspend fun run(baseUrl: String, apiKey: String, flowId: String, input: String, session: String,
-                    files: List<com.in40.aichat.kmp.shared.net.ChatFile> = emptyList()): String {
+                    files: List<com.in40.aichat.kmp.shared.net.ChatFile> = emptyList(),
+                    proxy: Pair<String, Int>? = null): String {
         val url = "${baseUrl.trimEnd('/')}/api/v1/run/$flowId"
         val body = buildJsonObject {
             put("input_value", input)
@@ -40,7 +42,15 @@ class LangflowClient(private val http: HttpClient = OpenAiClient.defaultClient()
                 }
             }))
         }
-        val client = if (isPinHost(url)) OpenAiClient.pinnedClient() else http
+        // Бой: внутренние хосты ИФТ идут через тоннель WorksPad (proxy), наружу — напрямую.
+        com.in40.aichat.kmp.shared.util.AppLog.add(
+            "Langflow POST $url (session=$session, files=${files.size}, tunnel=${proxy != null})",
+        )
+        val client = when {
+            proxy != null -> tunnelHttpClient(proxy, withCookies = false, pin = isPinHost(url))
+            isPinHost(url) -> OpenAiClient.pinnedClient()
+            else -> http
+        }
         val resp = client.post(url) {
             contentType(ContentType.Application.Json)
             header("x-api-key", apiKey)
@@ -48,6 +58,7 @@ class LangflowClient(private val http: HttpClient = OpenAiClient.defaultClient()
             setBody(body.toString())
         }
         val text = resp.bodyAsText()
+        AppLog.add("Langflow ← HTTP ${resp.status.value}, ${text.length} символов")
         if (resp.status.value !in 200..299) error("Langflow HTTP ${resp.status.value}: ${text.take(200)}")
         val root = (Json.parseToJsonElement(text).jsonObject["outputs"] as? JsonArray)
             ?: error("Langflow: нет outputs: ${text.take(200)}")
