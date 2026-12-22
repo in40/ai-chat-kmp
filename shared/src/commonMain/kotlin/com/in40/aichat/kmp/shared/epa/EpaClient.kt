@@ -59,6 +59,7 @@ class EpaClient(private val mam: MamBridge, private val settings: EpaSettings = 
         com.in40.aichat.kmp.shared.util.AppLog.add("EPA GET ${url.take(120)}")
         var token = obtainToken()
         var (code, text) = get(url, token)
+        com.in40.aichat.kmp.shared.util.AppLog.add("EPA api $code ← ${text.take(200)}")
         if (code == 401) {
             cached = null
             token = obtainToken()
@@ -93,9 +94,15 @@ class EpaClient(private val mam: MamBridge, private val settings: EpaSettings = 
         return withClient(url, false) { client ->
             val resp = client.get(url) {
                 header("Authorization", "Bearer $auth")
+                // Боевой контракт match-all: Content-Type+Accept json; Jwt из ответа кэшируем.
+                header("Content-Type", "application/json")
+                header("Accept", "application/json")
                 header("User-Agent", EPA_UA)
             }
-            resp.status.value to resp.bodyAsText()
+            resp.headers["Jwt"]?.takeIf { it.isNotBlank() }?.let { jwt = it }
+            val body = resp.bodyAsText()
+            com.in40.aichat.kmp.shared.util.AppLog.add("EPA search ${resp.status.value} ← ${body.take(200)}")
+            resp.status.value to body
         }
     }
 
