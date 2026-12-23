@@ -10,7 +10,9 @@ android {
     buildFeatures { buildConfig = true }
     // Номер сборки («Сборка: <sha> <дата>» вверху настроек, он же в ссылке ?v=).
     // Сборочная машина — не git, поэтому штамп кладёт в BUILD_STAMP тот, кто тарит исходники.
-    val stamp = rootProject.file("BUILD_STAMP").takeIf { it.exists() }?.readText()?.trim().orEmpty()
+    // -PbuildStamp=… явным свойством: файл в build-скрипте Gradle входом не считает и не пересобирает.
+    val stamp = (project.findProperty("buildStamp")?.toString().orEmpty())
+        .ifBlank { rootProject.file("BUILD_STAMP").takeIf { it.exists() }?.readText()?.trim().orEmpty() }
         .ifBlank { "dev" }
     defaultConfig {
         buildConfigField("String", "BUILD_STAMP", "\"$stamp\"")
