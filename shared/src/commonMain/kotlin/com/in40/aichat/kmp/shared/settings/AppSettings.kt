@@ -45,7 +45,7 @@ data class AppSettings(
     /** Библиотека сценариев-шаблонов (редактируется в настройках). */
     val promptTemplates: List<String> = SettingsDefaults.DEFAULT_PROMPT_TEMPLATES,
     /** Пользовательские автоматизации: JSON-планы (AutomationCodec). */
-    val automations: List<String> = listOf(SettingsDefaults.DEMO_AUTOMATION),
+    val automations: List<String> = listOf(SettingsDefaults.DEMO_AUTOMATION, SettingsDefaults.NEWS_AUTOMATION),
     /** "bench" — внешняя модель напрямую; "flow" — ИФТ Langflow. */
     val llmMode: String = "bench",
     val sttUrl: String = SettingsDefaults.STT_URL,
@@ -98,6 +98,24 @@ object SettingsDefaults {
 
 
     /** Демо-автоматизация «Справка по клиенту» (пример для потребителей). */
+    /** Демо без EPA: только интернет-поиск → дашборд (работает и без тоннеля). */
+    val NEWS_AUTOMATION: String = com.in40.aichat.kmp.shared.automation.AutomationCodec.encode(
+        com.in40.aichat.kmp.shared.automation.AutomationPlan(
+            title = "Новости из интернета",
+            params = listOf(com.in40.aichat.kmp.shared.automation.AutoParam("topic", "Тема", "главные новости")),
+            executor = "model",
+            steps = listOf(
+                com.in40.aichat.kmp.shared.automation.AutoStep.Tool(
+                    "news", "internet_search", mapOf("query" to "{topic}", "count" to "5"),
+                ),
+                com.in40.aichat.kmp.shared.automation.AutoStep.Dashboard(
+                    "report",
+                    sections = listOf(com.in40.aichat.kmp.shared.automation.AutoSection("Новости", "{news}")),
+                ),
+            ),
+        ),
+    )
+
     val DEMO_AUTOMATION: String = com.in40.aichat.kmp.shared.automation.AutomationCodec.encode(
         com.in40.aichat.kmp.shared.automation.AutomationPlan(
             title = "Справка по клиенту",
@@ -267,6 +285,7 @@ class SettingsRepository(private val store: SettingsStore) {
                 ?.split('\n')?.filter { it.isNotBlank() }
                 // миграция: демо-план старой формы (без фолбэка на slx из настроек) → новый
                 ?.map { if ("Справка по клиенту" in it && "|slx" !in it) SettingsDefaults.DEMO_AUTOMATION else it }
+                ?.let { if (it.none { "Новости из интернета" in it }) it + SettingsDefaults.NEWS_AUTOMATION else it }
                 ?: listOf(SettingsDefaults.DEMO_AUTOMATION),
             llmMode = s("settings.llmMode", "bench"),
             sttUrl = s("settings.sttUrl", SettingsDefaults.STT_URL),
