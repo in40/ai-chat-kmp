@@ -163,11 +163,12 @@ object TemplateResolver {
     }
 
     fun extract(jsonText: String, key: String): String? = runCatching {
-        val root = Json.parseToJsonElement(jsonText)
+        val root = unwrapJsonText(jsonStrict.parseToJsonElement(jsonText))
         findKey(root, key)?.let { el ->
-            when (el) {
-                is JsonPrimitive -> el.contentOrNull ?: el.content
-                else -> el.toString()
+            val v = unwrapJsonText(el)
+            when (v) {
+                is JsonPrimitive -> v.contentOrNull ?: v.content
+                else -> v.toString()
             }
         }
     }.getOrNull()
@@ -191,6 +192,22 @@ object TemplateResolver {
  * Схема данных: {"title","kpis":[{"label","value"}],"table":{"headers":[],"rows":[[]]},
  *  "news":[{"title","date","url","snippet"}],"summary"}.
  */
+private val jsonStrict = Json { isLenient = true; ignoreUnknownKeys = true }
+
+/**
+ * Разворачивает двойное кодирование: MCP/флоу иногда отдают JSON строкой внутри JSON
+ * («{…}» как JsonPrimitive). Возвращает элемент не глубже 3 проходов.
+ */
+internal fun unwrapJsonText(el: kotlinx.serialization.json.JsonElement): kotlinx.serialization.json.JsonElement {
+    var cur = el
+    repeat(3) {
+        val t = (cur as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+        if (t.isEmpty() || (t[0] != '{' && t[0] != '[')) return cur
+        cur = runCatching { jsonStrict.parseToJsonElement(t) }.getOrNull() ?: return cur
+    }
+    return cur
+}
+
 object DashboardHtml {
     /** Секция: заголовок + значение (JSON-массив/объект/произвольный текст). */
     fun render(title: String, sections: List<Pair<String, String>>, summary: String): String = buildString {
@@ -217,8 +234,8 @@ object DashboardHtml {
 
     private fun renderValue(raw: String): String {
         val el = runCatching {
-            Json.parseToJsonElement(raw.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim())
-        }.getOrNull() ?: return "<pre>" + linkify(cut(raw)) + "</pre>"
+            jsonStrict.parseToJsonElement(raw.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim())
+        }.getOrNull()?.let { unwrapJsonText(it) } ?: return "<pre>" + linkify(cut(raw)) + "</pre>"
         return cell(el)
     }
 
