@@ -292,11 +292,18 @@ class ChatController(
      * Свободный вопрос через ИФТ-флоу по контракту v1: input_value — JSON-строка
      * {"q": вопрос, "tools": []} (пустой tools = просто ответ текстом), через туннель.
      */
-    private suspend fun flowAsk(s: AppSettings, question: String): String =
+    private suspend fun flowAsk(s: AppSettings, question: String, system: String = ""): String =
         LangflowClient().run(
             s.langflowUrl, langflowKeyFor(s), s.langflowFlowId,
             kotlinx.serialization.json.buildJsonObject {
-                put("q", question)
+                if (system.isNotBlank()) put("messages", kotlinx.serialization.json.buildJsonArray {
+                    add(kotlinx.serialization.json.buildJsonObject {
+                        put("role", "system"); put("content", system)
+                    })
+                    add(kotlinx.serialization.json.buildJsonObject {
+                        put("role", "user"); put("content", question)
+                    })
+                }) else put("q", question)
                 put("tools", kotlinx.serialization.json.buildJsonArray { })
             }.toString(),
             session, tunnel = mam.tunnelClient(),
@@ -310,7 +317,7 @@ class ChatController(
                 (automationExecFlow == "active" && lastTarget != "model")
             val sb = StringBuilder()
             if (useFlow) {
-                sb.append(flowAsk(s, sys + "\n\n" + prompt))
+                sb.append(flowAsk(s, prompt, system = sys))
             } else {
                 client.streamChat(
                     ChatRequest(
@@ -505,6 +512,7 @@ class ChatController(
                         trimmed, toolDefs, { status -> _status.value = status },
                         files = msgs.lastOrNull { it.role == Role.USER }?.files.orEmpty(),
                         tunnel = tunnel,
+                        system = s.systemPrompt,
                     )
                 }.onSuccess { _streamingText.value = it; ttsHooks?.onDelta(it) }
                     .onFailure { _error.value = it.message }

@@ -32,6 +32,12 @@ class IftFrontendTools(
         question: String, toolDefs: List<ToolDef>, onStatus: (String) -> Unit,
         files: List<ChatFile> = emptyList(),
         tunnel: io.ktor.client.HttpClient? = null,
+        /**
+         * Системный промпт. Для ноды Frontend Tools LLM маркер SYS: не действует —
+         * system передаётся сообщением role=system внутри messages (контракт, п. «messages»);
+         * при пустом — прежний упрощённый формат {q}/{tool_results}.
+         */
+        system: String = "",
     ): String {
         val toolsJson = buildJsonArray {
             toolDefs.forEach { t ->
@@ -45,10 +51,18 @@ class IftFrontendTools(
                 })
             }
         }
-        var inputValue = buildJsonObject {
-            put("q", nowLine() + "\n\n" + question)
-            put("tools", toolsJson)
-        }.toString()
+        val userQ = nowLine() + "\n\n" + question
+        // Полная цепочка сообщений (OpenAI-формат) — только когда нужен system.
+        val chain = buildJsonArray {
+            if (system.isNotBlank()) add(buildJsonObject {
+                put("role", "system"); put("content", system)
+            })
+            add(buildJsonObject { put("role", "user"); put("content", userQ) })
+        }.toMutableList()
+        var inputValue = (if (system.isNotBlank())
+            buildJsonObject { put("messages", JsonArray(chain)); put("tools", toolsJson) }
+        else buildJsonObject { put("q", userQ); put("tools", toolsJson) }
+        ).toString()
         repeat(MAX_ROUNDS) {
             var text = langflow.run(url, apiKey, flowId, inputValue, session, files, tunnel)
             // Контракт v1, п.3: пустой text при «thinking» — один повтор запроса.
@@ -58,11 +72,13 @@ class IftFrontendTools(
             }
             com.in40.aichat.kmp.shared.util.AppLog.add("ИФТ ответ ← ${text.take(300)}")
             val calls = parseToolCalls(text) ?: return text
+            val outputs = calls.map { c ->
+                onStatus("Инструмент: ${c.name}…")
+                c to runCatching { dispatcher.execute(c.name, c.arguments) }
+                    .getOrElse { e -> "Ошибка инструмента ${c.name}: ${e.message}" }
+            }
             val results = buildJsonArray {
-                calls.forEach { c ->
-                    onStatus("Инструмент: ${c.name}…")
-                    val output = runCatching { dispatcher.execute(c.name, c.arguments) }
-                        .getOrElse { e -> "Ошибка инструмента ${c.name}: ${e.message}" }
+                outputs.forEach { (c, output) ->
                     add(buildJsonObject {
                         put("call_id", c.callId)
                         put("name", c.name)
@@ -73,9 +89,26 @@ class IftFrontendTools(
             }
             // Контракт v1: tools передаются в КАЖДОМ запросе цикла, иначе флоу
             // «забывает» инструменты и отвечает текстом «я не могу».
-            inputValue = buildJsonObject {
-                put("tool_results", results)
-                put("tools", toolsJson)
+            inputValue = if (system.isNotBlank()) {
+                chain.add(buildJsonObject {
+                    put("role", "assistant"); put("content", kotlinx.serialization.json.JsonNull)
+                    put("tool_calls", buildJsonArray {
+                        calls.forEach { c -> add(buildJsonObject {
+                            put("id", c.callId); put("type", "function")
+                            put("function", buildJsonObject {
+                                put("name", c.name); put("arguments", c.arguments)
+                            })
+                        }) }
+                    })
+                })
+                outputs.forEach { (c, output) ->
+                    chain.add(buildJsonObject {
+                        put("role", "tool"); put("tool_call_id", c.callId); put("content", output)
+                    })
+                }
+                buildJsonObject { put("messages", JsonArray(chain)); put("tools", toolsJson) }
+            } else {
+                buildJsonObject { put("tool_results", results); put("tools", toolsJson) }
             }.toString()
             onStatus("Флоу думает…")
         }
