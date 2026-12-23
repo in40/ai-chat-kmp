@@ -256,6 +256,11 @@ class ChatController(
 
     fun clearAutomationResult() { _autoResult.value = null }
 
+    /** Последний собранный дашборд (title, html): доступен из чата полосой «Открыть». */
+    private val _autoHtml = kotlinx.coroutines.flow.MutableStateFlow<Pair<String, String>?>(null)
+    val autoHtml: kotlinx.coroutines.flow.StateFlow<Pair<String, String>?> = _autoHtml
+    fun setAutoHtml(v: Pair<String, String>?) { _autoHtml.value = v }
+
     /** Цель последней отправки в диалоге — для режима «active» у автоматизаций. */
     private var lastTarget: String? = null
 

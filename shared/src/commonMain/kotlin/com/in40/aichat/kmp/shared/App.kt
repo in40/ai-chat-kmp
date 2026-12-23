@@ -195,7 +195,8 @@ private fun ChatScreen(
     var templatesOpen by remember { mutableStateOf(false) }
     var autoRunRaw by remember { mutableStateOf<String?>(null) }
     var autoInputs by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
-    var autoHtml by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var autoHtmlShow by remember { mutableStateOf(false) }
+    val autoHtml by chat.autoHtml.collectAsState()
     var autoDesc by remember { mutableStateOf("") }
     var compiling by remember { mutableStateOf(false) }
     var tplTick by remember { mutableStateOf(0) }
@@ -521,6 +522,17 @@ private fun ChatScreen(
                         TextButton(onClick = ::stopTts) { Text("Остановить") }
                     }
                 }
+                autoHtml?.let { (t, _) ->
+                    if (!autoHtmlShow) Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Результат: «$t»", style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary)
+                        TextButton(onClick = { autoHtmlShow = true }) { Text("Открыть") }
+                    }
+                }
                 Composer(
                     value = input,
                     streaming = streaming,
@@ -673,7 +685,7 @@ private fun ChatScreen(
     LaunchedEffect(autoResult) {
         when (val r = autoResult) {
             is com.in40.aichat.kmp.shared.automation.AutomationExecutor.Result.Html -> {
-                autoHtml = r.title to r.html; chat.clearAutomationResult()
+                chat.setAutoHtml(r.title to r.html); autoHtmlShow = true; chat.clearAutomationResult()
             }
             is com.in40.aichat.kmp.shared.automation.AutomationExecutor.Result.Text -> {
                 snack.showSnackbar("Нет HTML: ${r.text.take(120)}"); chat.clearAutomationResult()
@@ -684,8 +696,8 @@ private fun ChatScreen(
             null -> Unit
         }
     }
-    autoHtml?.let { (t, h) ->
-        HtmlViewerDialog(title = t, html = h, onDismiss = { autoHtml = null })
+    if (autoHtmlShow) autoHtml?.let { (t, h) ->
+        HtmlViewerDialog(title = t, html = h, onDismiss = { autoHtmlShow = false })
     }
 
     if (templatesOpen) {
