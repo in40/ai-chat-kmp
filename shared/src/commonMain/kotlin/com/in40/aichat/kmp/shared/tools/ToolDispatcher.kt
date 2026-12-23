@@ -47,7 +47,16 @@ class ToolDispatcher(
         if (q.isNullOrBlank()) return "search_companies: не указан query"
         // Боевой контракт: шаблон {q} + Bearer Jwt (греем карточкой клиента).
         val (code, text) = epa.companySearch(epaSearchUrl, q, warmUrl = cardUrl(epaApi, defaultSlx))
-        return if (code in 200..299) text else "EPA HTTP $code: ${text.take(200)}"
+        if (code !in 200..299) return "EPA HTTP $code: ${text.take(200)}"
+        // match-all отдаёт страницу Spring {content:[…],totalElements,…} — оставляем только content.
+        val page = runCatching { kotlinx.serialization.json.Json.parseToJsonElement(text) }
+            .getOrNull() as? kotlinx.serialization.json.JsonObject
+        val content = page?.get("content") as? kotlinx.serialization.json.JsonArray
+        return when {
+            content == null -> text
+            content.isEmpty() -> "search_companies: по запросу «$q» ничего не найдено"
+            else -> content.toString()
+        }
     }
 
     /** Боевая подстановка: шаблон {id} в приоритете, иначе значение параметра slxid=. */

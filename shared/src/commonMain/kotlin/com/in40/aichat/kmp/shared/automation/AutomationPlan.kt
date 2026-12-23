@@ -240,7 +240,7 @@ object DashboardHtml {
                         sb.append("<tr>")
                         headers.forEach { h ->
                             val hv = o[h]
-                            sb.append("<td>").append(if (hv == null || hv is JsonPrimitive) esc(plain(hv)) else cell(hv)).append("</td>")
+                            sb.append("<td>").append(if (hv == null) "" else cell(hv)).append("</td>")
                         }
                         sb.append("</tr>")
                     }
@@ -252,7 +252,13 @@ object DashboardHtml {
                 }
             }
         }
-        else -> "<span style='word-break:break-word'>" + esc(cut(plain(v))) + "</span>"
+        else -> {
+            val t = cut(plain(v))
+            if (t.startsWith("http://") || t.startsWith("https://"))
+                "<a href='" + esc(t) + "' style='color:#1565c0;word-break:break-all'>" +
+                    esc(t.take(90)) + (if (t.length > 90) "…" else "") + "</a>"
+            else "<span style='word-break:break-word'>" + esc(t) + "</span>"
+        }
     }
 
     private fun plain(v: kotlinx.serialization.json.JsonElement?): String = when (v) {
