@@ -3,6 +3,7 @@ package com.in40.aichat.kmp.shared.automation
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
@@ -202,6 +203,7 @@ object DashboardHtml {
         append("table{border-collapse:collapse;width:100%;font-size:13px}th,td{border:1px solid #dde3ec;padding:6px 8px;text-align:left;vertical-align:top}th{background:#eef3fa}")
         append("pre{white-space:pre-wrap;word-break:break-word;font-size:12px;margin:0}")
         append(".sum{border-left:4px solid #1e88e5}")
+        append("a{color:#1565c0}")
         append("</style></head><body><div class='wrap'>")
         append("<h1>").append(esc(title)).append("</h1>")
         for ((secTitle, raw) in sections) {
@@ -209,13 +211,14 @@ object DashboardHtml {
             append(renderValue(raw))
             append("</div>")
         }
-        if (summary.isNotBlank()) append("<div class='card sum'><h2>Вывод</h2><pre>").append(esc(summary)).append("</pre></div>")
+        if (summary.isNotBlank()) append("<div class='card sum'><h2>Вывод</h2><pre>").append(linkify(summary)).append("</pre></div>")
         append("</div></body></html>")
     }
 
     private fun renderValue(raw: String): String {
-        val el = runCatching { Json.parseToJsonElement(raw.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim()) }.getOrNull()
-            ?: return "<pre>" + esc(cut(raw)) + "</pre>"
+        val el = runCatching {
+            Json.parseToJsonElement(raw.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim())
+        }.getOrNull() ?: return "<pre>" + linkify(cut(raw)) + "</pre>"
         return cell(el)
     }
 
@@ -223,20 +226,27 @@ object DashboardHtml {
     private fun cell(v: kotlinx.serialization.json.JsonElement): String = when (v) {
         is JsonObject -> {
             if (v.isEmpty()) "<span style='color:#888'>—</span>" else {
-                // Новости: {title, url} → кликабельный заголовок.
+                // Новости {title,url} → кликабельный заголовок, остальное — подписями.
                 val title = (v["title"] as? JsonPrimitive)?.contentOrNull
                 val url = (v["url"] as? JsonPrimitive)?.contentOrNull
                 if (title != null && url != null && url.startsWith("http")) {
-                    val sb = StringBuilder()
-                    sb.append("<a href='").append(esc(url)).append("' style='color:#1565c0;font-weight:600'>")
-                        .append(esc(cut(title))).append("</a>")
-                    v.forEach { (k, e) -> if (k != "title" && k != "url")
-                        sb.append("<div style='font-size:12px;margin-top:2px'>").append(linkify(cut(plain(e)))).append("</div>") }
-                    sb.toString()
+                    buildString {
+                        append("<a href='").append(esc(url)).append("' style='font-weight:600'>")
+                            .append(esc(cut(title))).append("</a>")
+                        v.forEach { (k, e) ->
+                            if (k != "title" && k != "url")
+                                append("<div style='font-size:12px;margin-top:2px'>")
+                                    .append(linkify(cut(plain(e)))).append("</div>")
+                        }
+                    }
                 } else {
-                    val sb = StringBuilder("<table>")
-                    v.forEach { (k, e) -> sb.append("<tr><th>").append(esc(k)).append("</th><td>").append(cell(e)).append("</td></tr>") }
-                    sb.append("</table>").toString()
+                    buildString {
+                        append("<table>")
+                        v.forEach { (k, e) ->
+                            append("<tr><th>").append(esc(k)).append("</th><td>").append(cell(e)).append("</td></tr>")
+                        }
+                        append("</table>")
+                    }
                 }
             }
         }
@@ -245,51 +255,55 @@ object DashboardHtml {
                 val objs = v.mapNotNull { it as? JsonObject }
                 if (objs.size == v.size) {
                     val headers = objs.flatMap { it.keys }.distinct().take(8)
-                    val sb = StringBuilder("<table><tr>")
-                    headers.forEach { sb.append("<th>").append(esc(it)).append("</th>") }
-                    sb.append("</tr>")
-                    objs.take(50).forEach { o ->
-                        sb.append("<tr>")
-                        headers.forEach { h ->
-                            val hv = o[h]
-                            sb.append("<td>").append(if (hv == null) "" else cell(hv)).append("</td>")
+                    buildString {
+                        append("<table><tr>")
+                        headers.forEach { append("<th>").append(esc(it)).append("</th>") }
+                        append("</tr>")
+                        objs.take(50).forEach { o ->
+                            append("<tr>")
+                            headers.forEach { h -> append("<td>").append(cell(o[h] ?: JsonNull)).append("</td>") }
+                            append("</tr>")
                         }
-                        sb.append("</tr>")
+                        append("</table>")
                     }
-                    sb.append("</table>").toString()
                 } else {
-                    val sb = StringBuilder("<table>")
-                    v.take(50).forEach { e -> sb.append("<tr><td>").append(cell(e)).append("</td></tr>") }
-                    sb.append("</table>").toString()
+                    buildString {
+                        append("<table>")
+                        v.take(50).forEach { append("<tr><td>").append(cell(it)).append("</td></tr>") }
+                        append("</table>")
+                    }
                 }
             }
         }
         else -> linkify(cut(plain(v)))
     }
 
-    private val urlRe = Regex("https?://[^\s"'<>()]+")
+    private val urlRe = Regex("""https?://[^\s"'<>()]+""")
+
+    /** Любой http(s)-URL внутри текста → кликабельная ссылка. */
     private fun linkify(text: String): String {
         if (!text.contains("http")) return "<span style='word-break:break-word'>" + esc(text) + "</span>"
-        val sb = StringBuilder("<span style='word-break:break-word'>")
-        var last = 0
-        for (m in urlRe.findAll(text)) {
-            sb.append(esc(text.substring(last, m.range.first)))
-            sb.append("<a href='").append(esc(m.value)).append("' style='color:#1565c0'>")
-                .append(esc(m.value.take(70))).append(if (m.value.length > 70) "…" else "").append("</a>")
-            last = m.range.last + 1
+        return buildString {
+            append("<span style='word-break:break-word'>")
+            var last = 0
+            for (m in urlRe.findAll(text)) {
+                append(esc(text.substring(last, m.range.first)))
+                append("<a href='").append(esc(m.value)).append("'>")
+                    .append(esc(m.value.take(70))).append(if (m.value.length > 70) "…" else "").append("</a>")
+                last = m.range.last + 1
+            }
+            append(esc(text.substring(last)))
+            append("</span>")
         }
-        return sb.append(esc(text.substring(last))).append("</span>").toString()
     }
 
     private fun plain(v: kotlinx.serialization.json.JsonElement?): String = when (v) {
-        null -> ""
+        null, JsonNull -> ""
         is JsonPrimitive -> v.contentOrNull ?: v.content
         else -> v.toString()
     }
 
     private fun cut(s: String): String = if (s.length > 400) s.take(400) + "…" else s
-
-    private fun JsonObject.str(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
 
     private fun esc(s: String): String = s
         .replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
