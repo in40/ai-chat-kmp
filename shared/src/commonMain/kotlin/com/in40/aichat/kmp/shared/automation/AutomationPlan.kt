@@ -253,7 +253,15 @@ object DashboardHtml {
         is JsonArray -> {
             if (v.isEmpty()) "<span style='color:#888'>—</span>" else {
                 val objs = v.mapNotNull { it as? JsonObject }
-                if (objs.size == v.size) {
+                if (objs.isNotEmpty() && objs.size == v.size &&
+                    objs.all { (it["title"] as? JsonPrimitive)?.contentOrNull != null &&
+                        (it["url"] as? JsonPrimitive)?.contentOrNull?.startsWith("http") == true }
+                ) {
+                    // Новости: список «заголовок-ссылка + описание», без технической колонки url.
+                    objs.take(50).joinToString("<hr style='border:none;border-top:1px solid #e3e8f0;margin:8px 0'>") { o ->
+                        cell(o)
+                    }
+                } else if (objs.size == v.size) {
                     val headers = objs.flatMap { it.keys }.distinct().take(8)
                     buildString {
                         append("<table><tr>")

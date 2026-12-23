@@ -28,6 +28,8 @@ actual fun HtmlViewerDialog(title: String, html: String, onDismiss: () -> Unit) 
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
+        // modifier на самом Dialog: иначе окно wrap_content и WebView уезжает за экран.
+        modifier = Modifier.fillMaxSize(),
     ) {
         Surface(modifier = Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize()) {
