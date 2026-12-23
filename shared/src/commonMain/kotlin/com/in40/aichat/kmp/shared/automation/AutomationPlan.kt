@@ -223,9 +223,21 @@ object DashboardHtml {
     private fun cell(v: kotlinx.serialization.json.JsonElement): String = when (v) {
         is JsonObject -> {
             if (v.isEmpty()) "<span style='color:#888'>—</span>" else {
-                val sb = StringBuilder("<table>")
-                v.forEach { (k, e) -> sb.append("<tr><th>").append(esc(k)).append("</th><td>").append(cell(e)).append("</td></tr>") }
-                sb.append("</table>").toString()
+                // Новости: {title, url} → кликабельный заголовок.
+                val title = (v["title"] as? JsonPrimitive)?.contentOrNull
+                val url = (v["url"] as? JsonPrimitive)?.contentOrNull
+                if (title != null && url != null && url.startsWith("http")) {
+                    val sb = StringBuilder()
+                    sb.append("<a href='").append(esc(url)).append("' style='color:#1565c0;font-weight:600'>")
+                        .append(esc(cut(title))).append("</a>")
+                    v.forEach { (k, e) -> if (k != "title" && k != "url")
+                        sb.append("<div style='font-size:12px;margin-top:2px'>").append(linkify(cut(plain(e)))).append("</div>") }
+                    sb.toString()
+                } else {
+                    val sb = StringBuilder("<table>")
+                    v.forEach { (k, e) -> sb.append("<tr><th>").append(esc(k)).append("</th><td>").append(cell(e)).append("</td></tr>") }
+                    sb.append("</table>").toString()
+                }
             }
         }
         is JsonArray -> {
@@ -252,13 +264,21 @@ object DashboardHtml {
                 }
             }
         }
-        else -> {
-            val t = cut(plain(v))
-            if (t.startsWith("http://") || t.startsWith("https://"))
-                "<a href='" + esc(t) + "' style='color:#1565c0;word-break:break-all'>" +
-                    esc(t.take(90)) + (if (t.length > 90) "…" else "") + "</a>"
-            else "<span style='word-break:break-word'>" + esc(t) + "</span>"
+        else -> linkify(cut(plain(v)))
+    }
+
+    private val urlRe = Regex("https?://[^\s"'<>()]+")
+    private fun linkify(text: String): String {
+        if (!text.contains("http")) return "<span style='word-break:break-word'>" + esc(text) + "</span>"
+        val sb = StringBuilder("<span style='word-break:break-word'>")
+        var last = 0
+        for (m in urlRe.findAll(text)) {
+            sb.append(esc(text.substring(last, m.range.first)))
+            sb.append("<a href='").append(esc(m.value)).append("' style='color:#1565c0'>")
+                .append(esc(m.value.take(70))).append(if (m.value.length > 70) "…" else "").append("</a>")
+            last = m.range.last + 1
         }
+        return sb.append(esc(text.substring(last))).append("</span>").toString()
     }
 
     private fun plain(v: kotlinx.serialization.json.JsonElement?): String = when (v) {

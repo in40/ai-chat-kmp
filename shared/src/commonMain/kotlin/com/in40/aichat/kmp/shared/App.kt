@@ -790,6 +790,8 @@ private fun ChatScreen(
                                             .associate { it.name to it.default }
                                     }
                                 }) { Text(if (autoRunRaw == raw) "Свернуть" else "▶ Запустить") }
+                                if (autoHtml != null)
+                                    TextButton(onClick = { autoHtmlShow = true }) { Text("Результат") }
                                 Spacer(Modifier.width(4.dp))
                                 Text("Исполнитель:", style = MaterialTheme.typography.labelSmall)
                                 Spacer(Modifier.width(4.dp))
