@@ -25,12 +25,21 @@ import androidx.compose.ui.window.DialogProperties
  */
 @Composable
 actual fun HtmlViewerDialog(title: String, html: String, onDismiss: () -> Unit) {
+    // Компоновщик Dialog-окна в Compose 1.7 игнорирует fillMaxSize по высоте (wrap_content),
+    // поэтому размеры окна ставим напрямую через DialogWindowProvider.
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
-        // modifier на самом Dialog: иначе окно wrap_content и WebView уезжает за экран.
-        modifier = Modifier.fillMaxSize(),
     ) {
+        val hostView = androidx.compose.ui.platform.LocalView.current
+        androidx.compose.runtime.SideEffect {
+            (hostView.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window?.apply {
+                setLayout(
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                )
+            }
+        }
         Surface(modifier = Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize()) {
                 Text(
