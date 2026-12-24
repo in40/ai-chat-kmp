@@ -43,7 +43,7 @@ class ToolDispatcher(
         return out
     }
 
-    private val urlRe = Regex("https?://[^\s"'<>)\]]+")
+    private val urlRe = Regex("""https?://[^\s"'<>)\]]+""")
 
     /** Одна строка на вызов; для поиска — URL результатов отдельными строками. */
     private fun recordSource(name: String, argumentsJson: String, out: String) {
