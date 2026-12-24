@@ -618,19 +618,17 @@ class ChatController(
         _messages.update { list -> list.filterNot { it.id == id } }
     }
 
-    /** ✎ Переслать: удалить свой вопрос и вернуть текст в поле (редактирование). */
-    /** «Редактировать и отправить»: оригинал остаётся на месте, правленная копия уходит новым сообщением. */
+        /** «Редактировать и отправить»: оригинал остаётся на месте, правленная копия уходит новым сообщением. */
     fun editResendText(message: UiMessage): String? = message.content
 
-    /** ⟳ Перегенерировать ответ: стереть всё от предыдущего вопроса и отправить его снова. */
+    /** ⟳ Перегенерировать: прежние вопрос/ответ остаются, копия вопроса отправляется заново. */
     fun retryFrom(message: UiMessage, scope: CoroutineScope) {
         val id = message.id ?: return
         val idx = _messages.value.indexOfFirst { it.id == id }
         if (idx < 0) return
         val qIdx = _messages.value.take(idx).lastIndexOfFirst { it.role == Role.USER }
         if (qIdx < 0) return
-        // Прежний ответ остаётся в истории: перегенерация — это новый вопрос/ответ ниже.
-        send(q.content, scope)
+        send(_messages.value[qIdx].content, scope)
     }
 
     /** ⑂ Форк: новый диалог с историей до этого сообщения включительно. */
