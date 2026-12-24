@@ -68,12 +68,38 @@ class McpToolClient(
             raw.lineSequence().filter { it.startsWith("data:") }
                 .joinToString("\n") { it.removePrefix("data:").trim() }
         } else raw
-        val content = Json.parseToJsonElement(jsonText).jsonObject
+        val texts = Json.parseToJsonElement(jsonText).jsonObject
             .optObj("result")?.optArr("content")
             ?.mapNotNull { it.jsonObject.optStr("text") }
-            ?.joinToString("\n")
             ?: error("MCP: пустой ответ")
-        return formatResults(content)
+        return mergeJsonItems(texts)
+    }
+
+    /**
+     * Собираем все content[].text в один JSON-массив: сервер отдаёт то массив целиком,
+     * то по объекту на элемент (после склейки получался JSONL — нераспарсиваемый текст).
+     * Не-JSON оставляем как есть.
+     */
+    private fun mergeJsonItems(texts: List<String>): String {
+        val out = mutableListOf<kotlinx.serialization.json.JsonElement>()
+        var allJson = texts.isNotEmpty()
+        texts.forEach { t ->
+            val trimmed = t.trim()
+            val el = runCatching { Json.parseToJsonElement(trimmed) }.getOrNull()
+            when {
+                el is kotlinx.serialization.json.JsonArray -> out.addAll(el)
+                el is kotlinx.serialization.json.JsonObject -> out.add(el)
+                else -> {
+                    val lines = trimmed.lines().filter { it.isNotBlank() }
+                    val parsed = lines.mapNotNull { runCatching { Json.parseToJsonElement(it) }.getOrNull() }
+                    if (lines.isNotEmpty() && parsed.size == lines.size &&
+                        parsed.all { it is kotlinx.serialization.json.JsonObject }
+                    ) out.addAll(parsed) else allJson = false
+                }
+            }
+        }
+        return if (allJson && out.isNotEmpty()) kotlinx.serialization.json.JsonArray(out).toString()
+        else texts.joinToString("\n")
     }
 
     /** content[].text — JSON-массив {title,url,description}; сворачиваем в компактный список. */
