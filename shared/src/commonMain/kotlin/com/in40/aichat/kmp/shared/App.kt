@@ -975,11 +975,27 @@ private fun MessageRow(
                     // рендер прогоняется один раз по окончании ответа.
                     Text(message.content, style = MaterialTheme.typography.bodyLarge)
                 }
-                else MarkdownView(
-                    markdown = message.content,
-                    textColor = MaterialTheme.colorScheme.onSurface,
-                    onCopy = { clipboard.setText(AnnotatedString(it)) },
-                )
+                else {
+                    // Блок источников (EPA/инструменты/интернет) — сворачиваемым катом после ответа.
+                    val body = message.content.substringBefore("\n\n[[ИСТОЧНИКИ]]")
+                    val src = message.content.substringAfter("\n\n[[ИСТОЧНИКИ]]", "").trim()
+                        .takeIf { it.isNotEmpty() }
+                    if (body.isNotBlank()) MarkdownView(
+                        markdown = body,
+                        textColor = MaterialTheme.colorScheme.onSurface,
+                        onCopy = { clipboard.setText(AnnotatedString(it)) },
+                    )
+                    if (src != null) {
+                        var srcOpen by remember(message.id) { mutableStateOf(false) }
+                        TextButton(onClick = { srcOpen = !srcOpen }) {
+                            Text((if (srcOpen) "▾" else "▸") + " Источники",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary)
+                        }
+                        if (srcOpen) Text(src, style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
             }
         }
         if (message.id != null) {

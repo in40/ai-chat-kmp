@@ -23,18 +23,48 @@ class ToolDispatcher(
     private val automationCall: (suspend (name: String, argumentsJson: String) -> String?)? = null,
 ) {
 
+    /** Источники текущего запроса (API/инструменты/интернет) — показываются под ответом. */
+    val sources = mutableListOf<String>()
+
     suspend fun execute(name: String, argumentsJson: String): String = when {
         name.startsWith(AUTO_PREFIX) ->
             automationCall?.invoke(name, argumentsJson) ?: "Автоматизация $name недоступна"
         else -> executeKnown(name, argumentsJson)
     }
 
-    private suspend fun executeKnown(name: String, argumentsJson: String): String = when (name) {
-        TOOL_EPA_CLIENT -> epaClientInfo(argumentsJson)
-        TOOL_EPA_SEARCH -> epaSearch(argumentsJson)
-        TOOL_DATE -> com.in40.aichat.kmp.shared.net.nowLine() // боевой DateTool — локально, не MCP
-        else -> mcp.execute(name, argumentsJson)
+    private suspend fun executeKnown(name: String, argumentsJson: String): String {
+        val out = when (name) {
+            TOOL_EPA_CLIENT -> epaClientInfo(argumentsJson)
+            TOOL_EPA_SEARCH -> epaSearch(argumentsJson)
+            TOOL_DATE -> com.in40.aichat.kmp.shared.net.nowLine() // боевой DateTool — локально, не MCP
+            else -> mcp.execute(name, argumentsJson)
+        }
+        recordSource(name, argumentsJson, out)
+        return out
     }
+
+    private val urlRe = Regex("https?://[^\s"'<>)\]]+")
+
+    /** Одна строка на вызов; для поиска — URL результатов отдельными строками. */
+    private fun recordSource(name: String, argumentsJson: String, out: String) {
+        if (name == TOOL_DATE) return
+        val q = arg(argumentsJson, "query") ?: arg(argumentsJson, "slxId") ?: ""
+        val line = when (name) {
+            TOOL_EPA_CLIENT -> "EPA API · карточка клиента $q"
+            TOOL_EPA_SEARCH -> if (out.startsWith("search_companies: по"))
+                "EPA API · поиск «$q» — ничего не найдено" else "EPA API · поиск компаний «$q»"
+            else -> {
+                val urls = urlRe.findAll(out).map { it.value }.distinct().take(6).toList()
+                if (urls.isNotEmpty())
+                    ("Интернет · «$q»".ifBlank { "Интернет-поиск" }) + "\n" + urls.joinToString("\n")
+                else "Инструмент · $name" + (if (q.isNotBlank()) " «$q»" else "")
+            }
+        }
+        if (line !in sources) sources += line
+    }
+
+    fun sourcesMd(): String =
+        if (sources.isEmpty()) "" else "\n\n[[ИСТОЧНИКИ]]\n" + sources.joinToString("\n") { "- $it" }
 
     private suspend fun epaClientInfo(argumentsJson: String): String {
         val slx = arg(argumentsJson, "slxId") ?: defaultSlx

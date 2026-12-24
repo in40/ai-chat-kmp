@@ -249,6 +249,9 @@ class ChatController(
         _messages.update { it + UiMessage(id, Role.ASSISTANT, text) }
     }
 
+    /** Диспетчер текущего send'а: автоматизация-инструмент добавляет источники в тот же список. */
+    private var activeDispatcher: com.in40.aichat.kmp.shared.tools.ToolDispatcher? = null
+
     fun automationPlanOf(raw: String): com.in40.aichat.kmp.shared.automation.AutomationPlan? =
         com.in40.aichat.kmp.shared.automation.AutomationCodec.decode(raw)
 
@@ -376,7 +379,7 @@ class ChatController(
         automationExecFlow = plan.executor
         val s = settingsRepo.settings.value
         val epa = EpaClient(mam, EpaClient.EpaSettings(baseUrl = s.epaBase, tokenBase = s.epaTokenBase))
-        val dispatcher = ToolDispatcher(McpToolClient(s.mcpUrl, s.mcpKey), epa, s.epaApi, s.epaSearch, s.epaSlx)
+        val dispatcher = activeDispatcher ?: ToolDispatcher(McpToolClient(s.mcpUrl, s.mcpKey), epa, s.epaApi, s.epaSearch, s.epaSlx)
         val exec = com.in40.aichat.kmp.shared.automation.AutomationExecutor(
             toolCall = { name, args -> dispatcher.execute(name, args) },
             llmCall = automationLlm(),
@@ -404,7 +407,9 @@ class ChatController(
                 llmCall = automationLlm(),
                 onProgress = { _autoStatus.value = it },
             )
-            _autoResult.value = exec.run(plan, inputs, mapOf("slx" to (_slotInfo.value["slx"]?.takeIf { it.isNotBlank() } ?: s.epaSlx)))
+            _autoResult.value = exec.run(plan, inputs, mapOf("slx" to (_slotInfo.value["slx"]?.takeIf { it.isNotBlank() } ?: s.epaSlx))).let {
+                if (it is com.in40.aichat.kmp.shared.automation.AutomationExecutor.Result.Html) it.copy(md = it.md + dispatcher.sourcesMd()) else it
+            }
             _autoStatus.value = null
         }
     }
@@ -504,6 +509,7 @@ class ChatController(
                     runAutomationSync(raw, inputs)
                 },
             )
+            activeDispatcher = dispatcher
             // Боевой критерий EPA-доступности: заполненные поля настроек, а не факт авторизации MAM.
             val epaReady = s.epaBase.isNotBlank() && s.epaApi.isNotBlank() &&
                 s.mamLogin.isNotBlank() && s.mamPassword.isNotBlank()
@@ -566,7 +572,8 @@ class ChatController(
                     _status.value = null
                 }
             }
-            val answer = _streamingText.value
+            var answer = _streamingText.value
+            if (answer.isNotEmpty()) answer += dispatcher.sourcesMd()
             if (answer.isBlank() && _error.value == null) {
                 _error.value = if (mode == "flow") "Флоу вернул пустой ответ"
                 else "Модель вернула пустой ответ (HTTP 200, 0 символов)"
@@ -581,6 +588,7 @@ class ChatController(
             } catch (e: Exception) {
                 _error.value = e.message ?: e.javaClass.simpleName
             } finally {
+                activeDispatcher = null
                 _streamingText.value = ""
                 _status.value = null
                 _streaming.value = false
