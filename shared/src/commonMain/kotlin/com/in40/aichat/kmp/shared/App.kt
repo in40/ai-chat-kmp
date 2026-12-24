@@ -406,7 +406,7 @@ private fun ChatScreen(
                     value = drawerSearch, onValueChange = { drawerSearch = it },
                     singleLine = true,
                     leadingIcon = { Icon(Icons.Filled.Search, null) },
-                    placeholder = { Text("Поиск по диалогам") },
+                    placeholder = { Text("Поиск по диалогам", maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
                     modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                 )
                 val shownSessions = if (drawerSearch.isBlank()) sessions
@@ -686,7 +686,13 @@ private fun ChatScreen(
     LaunchedEffect(autoResult) {
         when (val r = autoResult) {
             is com.in40.aichat.kmp.shared.automation.AutomationExecutor.Result.Html -> {
-                chat.setAutoHtml(r.title to r.html); autoHtmlShow = true; chat.clearAutomationResult()
+                if (settingsRepo.settings.value.autoInChat) {
+                    // Секции уже свёрнуты в markdown («## заголовок\nданные») — вставляем в диалог.
+                    chat.appendAssistantMessage("**${r.title}**\n\n" + r.dataJson)
+                } else {
+                    chat.setAutoHtml(r.title to r.html); autoHtmlShow = true
+                }
+                chat.clearAutomationResult()
             }
             is com.in40.aichat.kmp.shared.automation.AutomationExecutor.Result.Text -> {
                 snack.showSnackbar("Нет HTML: ${r.text.take(120)}"); chat.clearAutomationResult()
@@ -1403,6 +1409,7 @@ private fun SettingsScreen(
             ))
             switchRow("«определи из контекста»", saved.contextFallback) { v -> upd { it.copy(contextFallback = v) } }
             switchRow("Экстракция без reasoning", saved.extractionNoThinking) { v -> upd { it.copy(extractionNoThinking = v) } }
+            switchRow("Результат автоматизаций — в диалог", saved.autoInChat) { v -> upd { it.copy(autoInChat = v) } }
             pick("Уточнять чем:", listOf(
                 (if (saved.extractionTarget == 0) "Модель ✓" else "Модель") to { upd { it.copy(extractionTarget = 0) } },
                 (if (saved.extractionTarget == 1) "ИФТ ✓" else "ИФТ") to { upd { it.copy(extractionTarget = 1) } },

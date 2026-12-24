@@ -24,6 +24,8 @@ data class AppSettings(
     val extractionTimeoutSec: Int = 120,
     /** Экстракция слотов без reasoning (Qwen3 enable_thinking=false). */
     val extractionNoThinking: Boolean = false,
+    /** Результат автоматизации — сообщением в диалог, а не отдельным окном. */
+    val autoInChat: Boolean = false,
     /** Потолок голосовой записи в секундах (лимит STT-эндпоинта). */
     val voiceMaxSeconds: Int = 60,
     /** Кнопка отправки по умолчанию: false — синяя (ИФТ-флоу), true — зелёная (модель). */
@@ -199,6 +201,7 @@ class SettingsRepository(private val store: SettingsStore) {
             "settings.extractionTarget" to settings.extractionTarget.toString(),
             "settings.extractionTimeoutSec" to settings.extractionTimeoutSec.toString(),
             "settings.extractionNoThinking" to b(settings.extractionNoThinking),
+            "settings.autoInChat" to b(settings.autoInChat),
             "settings.voiceMaxSeconds" to settings.voiceMaxSeconds.toString(),
             "settings.defaultSendToModel" to b(settings.defaultSendToModel),
             "settings.ttsVoice" to settings.ttsVoice,
@@ -267,6 +270,7 @@ class SettingsRepository(private val store: SettingsStore) {
             extractionTarget = i("settings.extractionTarget", 2),
             extractionTimeoutSec = i("settings.extractionTimeoutSec", 120),
             extractionNoThinking = bl("settings.extractionNoThinking", false),
+            autoInChat = bl("settings.autoInChat", false),
             voiceMaxSeconds = i("settings.voiceMaxSeconds", 60),
             defaultSendToModel = bl("settings.defaultSendToModel", false),
             ttsVoice = s("settings.ttsVoice", "irina"),

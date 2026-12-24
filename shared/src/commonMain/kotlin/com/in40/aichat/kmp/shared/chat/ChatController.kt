@@ -242,6 +242,13 @@ class ChatController(
             com.in40.aichat.kmp.shared.automation.AutomationCodec.decode(raw)?.title?.let { it to raw }
         }
 
+    /** Добавить готовый текст как ответ ассистента (результат автоматизации в диалог). */
+    fun appendAssistantMessage(text: String) {
+        val sid = _dialog.value
+        val id = chatRepo.insertAndId(sid, Role.ASSISTANT, text)
+        _messages.update { it + UiMessage(id, Role.ASSISTANT, text) }
+    }
+
     fun automationPlanOf(raw: String): com.in40.aichat.kmp.shared.automation.AutomationPlan? =
         com.in40.aichat.kmp.shared.automation.AutomationCodec.decode(raw)
 
@@ -612,12 +619,8 @@ class ChatController(
     }
 
     /** ✎ Переслать: удалить свой вопрос и вернуть текст в поле (редактирование). */
-    fun editResendText(message: UiMessage): String? {
-        val id = message.id ?: return null
-        chatRepo.deleteMessage(id)
-        _messages.update { list -> list.filterNot { it.id == id } }
-        return message.content
-    }
+    /** «Редактировать и отправить»: оригинал остаётся на месте, правленная копия уходит новым сообщением. */
+    fun editResendText(message: UiMessage): String? = message.content
 
     /** ⟳ Перегенерировать ответ: стереть всё от предыдущего вопроса и отправить его снова. */
     fun retryFrom(message: UiMessage, scope: CoroutineScope) {
@@ -626,10 +629,7 @@ class ChatController(
         if (idx < 0) return
         val qIdx = _messages.value.take(idx).lastIndexOfFirst { it.role == Role.USER }
         if (qIdx < 0) return
-        val q = _messages.value[qIdx]
-        val qid = q.id ?: return
-        chatRepo.deleteFrom(_dialog.value, qid)
-        _messages.update { it.subList(0, qIdx) }
+        // Прежний ответ остаётся в истории: перегенерация — это новый вопрос/ответ ниже.
         send(q.content, scope)
     }
 
