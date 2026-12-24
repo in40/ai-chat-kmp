@@ -1,0 +1,8 @@
+framework module WorksPadMAMSDK {
+    umbrella header "WorksPadMAMSDK.h"
+    export *
+}
+module WorksPadMAMSDK.Swift {
+    header "WorksPadMAMSDK-Swift.h"
+    requires objc
+}

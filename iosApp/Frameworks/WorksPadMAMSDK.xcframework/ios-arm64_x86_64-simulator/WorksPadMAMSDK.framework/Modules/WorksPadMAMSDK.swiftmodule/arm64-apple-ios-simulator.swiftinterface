@@ -1,0 +1,214 @@
+// swift-interface-format-version: 1.0
+// swift-compiler-version: Apple Swift version 6.3.3 effective-5.10 (swiftlang-6.3.3.1.3 clang-2100.1.1.101)
+// swift-module-flags: -target arm64-apple-ios15.0-simulator -enable-objc-interop -enable-library-evolution -swift-version 5 -O -enable-experimental-feature DebugDescriptionMacro -enable-bare-slash-regex -module-name WorksPadMAMSDK
+// swift-module-flags-ignorable: -no-verify-emitted-module-interface -formal-cxx-interoperability-mode=off -interface-compiler-version 6.3.3
+import Combine
+import Foundation
+import LocalAuthentication
+import Network
+import Security
+import Swift
+import UIKit
+import WebKit
+@_exported import WorksPadMAMSDK
+import _Concurrency
+import _StringProcessing
+import _SwiftConcurrencyShims
+@_inheritsConvenienceInitializers @objc public class WorksPadMAMSDKResources : ObjectiveC.NSObject {
+  @objc public class var bundle: Foundation.Bundle {
+    @objc get
+  }
+  @objc override dynamic public init()
+  @objc deinit
+}
+public enum APIError : Swift.Error, Swift.CustomStringConvertible, Swift.Equatable {
+  case invalidUrl
+  case badRequest
+  case invalidResult
+  case unauthorized
+  case forbidden
+  case notFound
+  case error4xx(_: Swift.Int)
+  case serverError
+  case error5xx(_: Swift.Int)
+  case authError
+  case decodingError(_: Swift.String)
+  case encodingError(_: Swift.String)
+  case urlSessionFailed(_: Foundation.URLError)
+  case certificateError(_: Foundation.NSError)
+  case timeOut
+  case invalidResponse
+  case unknownError
+  public var description: Swift.String {
+    get
+  }
+  public static func == (a: WorksPadMAMSDK.APIError, b: WorksPadMAMSDK.APIError) -> Swift.Bool
+}
+public enum MAMAPIError : Swift.Int, Swift.Error, Swift.Equatable, Swift.Hashable {
+  case appInstanceAlreadyRegistered
+  case appInstanceNotRegistered
+  case appInstanceNotFound
+  case invalidCredentials
+  case requestMalformed
+  case requiredParamsIncorrect
+  case operationNotSupported
+  case operationUnSupported
+  case itemAlreadyExist
+  case syncStateDataCorrupted
+  case unauthorized
+  case credentialsNotFoundOrIncorrect
+  case messagingCredentialsNotFoundOrIncorrect
+  case filesCredentialsNotFoundOrIncorrect
+  case appInstanceLocked
+  case deviceIdEmpty
+  case userNotListedOnServer
+  case userLocked
+  case credentialsOfTargetSourceNotFoundOrincorrect
+  case unauthorizedInExternalService
+  case unauthorizedInTargetExternalService
+  case chatbotAnauthorized
+  case accessDenied
+  case blockedByDLP
+  case fileExistsCannotBeOverwritten
+  case maxSizeOfSourceExceeded
+  case mailboxSizeExceedsLimit
+  case messageSizeExceedsLimit
+  case attachmentSizeExceedsLimit
+  case tooManyAttachments
+  case dataSizeExceedsLimit
+  case numberOfElementsExceedsLimit
+  case chatbotNotRegistered
+  case clientNotSupported
+  case appInstanceNotApproved
+  case serviceNotSupported
+  case functionalityNotAvailable
+  case tenantDeleted
+  case tenantInactive
+  case tenantNotFound
+  case serviceNameNotFound
+  case actionNameNotFound
+  case directoryNotFound
+  case itemNotFound
+  case adapterNotFound
+  case recipientNotValid
+  case chatbotNotFound
+  case conversationNotFound
+  case unprocessableItem
+  case tooManyRequests
+  case functionalServiceError
+  case cryptographicError
+  case wrongServerSettings
+  case inputOutputError
+  case externalServiceError
+  case DLPSystemError
+  case appInstanceError
+  case unknownServerError
+  case incorrectPermissionsToImpersonate
+  case domainControllerNotAvailable
+  case SQLServerError
+  case endpointNotFound
+  case externalServiceNotAvailable
+  case incorrectVersionOfSystemComponent
+  case invalidProtocolVersion
+  case adapterLoadingError
+  case licenseFileNotFound
+  case licenseFileBroken
+  case licenseNotValid
+  case licenseExpired
+  case licenseNotStarted
+  case tooManyUsersOrAppInstancesRegistered
+  case revokeCertificates
+  case wipeData
+  public var description: Swift.String {
+    get
+  }
+  public init?(rawValue: Swift.Int)
+  public typealias RawValue = Swift.Int
+  public var rawValue: Swift.Int {
+    get
+  }
+}
+public enum WorksPadMAMError : Swift.Error, Swift.CustomStringConvertible, Swift.Equatable {
+  case apiError(WorksPadMAMSDK.APIError)
+  case proxyError(WorksPadMAMSDK.WorksPadMAMProxyError)
+  case mamAPIError(WorksPadMAMSDK.MAMAPIError)
+  case internalError(reason: Swift.String)
+  case sdkDelegateIsNil
+  case clientInfoIsEmpty
+  case delegateMethodCompletionWasNotCalled
+  case delegateMethodCompletionCalledMoreThanOnce
+  case clientIDorServerAddressAreNilOrEmpty
+  case noNetworkConnection
+  case mdmInstallationIDIsNilOrEmpty
+  case mdmUrlSchemeIsNilOrEmpty
+  case mdmAppIsUnaccessible
+  public var description: Swift.String {
+    get
+  }
+  public static func == (a: WorksPadMAMSDK.WorksPadMAMError, b: WorksPadMAMSDK.WorksPadMAMError) -> Swift.Bool
+}
+public enum WorksPadMAMProxyError : Swift.Error, Swift.CustomStringConvertible, Swift.Equatable {
+  case networkError(error: any Swift.Error)
+  case httpError(reason: Swift.String)
+  case internalError(reason: Swift.String)
+  case busy
+  case cancellation
+  case serverStartAttemptsExeeded
+  case directoryNotFound
+  case accessDenied
+  case unknownServerError
+  case databaseError
+  case downloadFailed
+  case wrongAddress
+  case authError
+  case accessTokenEmptyOrExpired
+  case accessTokenIsEmpty
+  public var description: Swift.String {
+    get
+  }
+  public static func == (lhs: WorksPadMAMSDK.WorksPadMAMProxyError, rhs: WorksPadMAMSDK.WorksPadMAMProxyError) -> Swift.Bool
+}
+extension Swift.Array {
+  public subscript(safe index: Swift.Array<Element>.Index) -> Element? {
+    get
+  }
+}
+extension Foundation.Date {
+  public var isWorkTime: Swift.Bool {
+    get
+  }
+}
+public struct WorksPadMAMProxyServerAddress {
+  public let host: Swift.String
+  public let port: Swift.UInt16
+}
+extension WorksPadMAMSDK.WorksPadMAMProxyServerAddress : Swift.Equatable {
+  public static func == (a: WorksPadMAMSDK.WorksPadMAMProxyServerAddress, b: WorksPadMAMSDK.WorksPadMAMProxyServerAddress) -> Swift.Bool
+}
+public protocol AutoMockable {
+}
+public enum WorksPadMAMProxyStopReason {
+  case appEnteredBackground
+  case error(WorksPadMAMSDK.WorksPadMAMProxyError)
+}
+@_hasMissingDesignatedInitializers final public class WorksPadMAM {
+  public static var shared: WorksPadMAMSDK.WorksPadMAM
+  weak final public var delegate: (any WorksPadMAMSDK.WorksPadMAMDelegate)?
+  final public func startSDK(mdmAppInstallationID: Swift.String?)
+  final public func requestMDMAppInstallationID(callbackUrlScheme: Swift.String) -> WorksPadMAMSDK.WorksPadMAMError?
+  final public func getSDKLogsPaths() -> [Swift.String]
+  final public func getSDKVersion() -> Swift.String
+  @objc deinit
+}
+public struct WorksPadMAMClientInfo {
+  public init(serverAddress: Swift.String, clientID: Swift.String, username: Swift.String, userPassword: Swift.String)
+}
+public protocol WorksPadMAMDelegate : AnyObject, WorksPadMAMSDK.AutoMockable {
+  func worksPadMAMappIDAndUserCredentialsRequested(with completion: @escaping (WorksPadMAMSDK.WorksPadMAMClientInfo) -> Swift.Void)
+  func worksPadMAM(proxyConnectionEstablishedSuccessfullyWith proxyAddress: WorksPadMAMSDK.WorksPadMAMProxyServerAddress)
+  func worksPadMAM(proxyConnectionStoppedWithReason reason: WorksPadMAMSDK.WorksPadMAMProxyStopReason)
+  func worksPadMAM(proxyConnectionEstablishingFailedWith error: WorksPadMAMSDK.WorksPadMAMError)
+  func worksPadMAM(proxyConnectionProducedAuthenticationChallenge challenge: Foundation.URLAuthenticationChallenge, completionHandler: @escaping (Foundation.URLSession.AuthChallengeDisposition, Foundation.URLCredential?) -> Swift.Void)
+}
+extension WorksPadMAMSDK.MAMAPIError : Swift.RawRepresentable {}
+extension WorksPadMAMSDK.WorksPadMAM : WorksPadMAMSDK.AutoMockable {}
