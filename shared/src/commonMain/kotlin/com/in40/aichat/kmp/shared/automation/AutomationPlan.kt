@@ -232,6 +232,34 @@ object DashboardHtml {
         append("</div></body></html>")
     }
 
+    /** Markdown-версия дашборда для вставки в чат: списки, ссылки, ключ:значение. */
+    fun renderMarkdown(title: String, sections: List<Pair<String, String>>, summary: String): String = buildString {
+        append("**").append(title).append("**\n")
+        for ((t, raw) in sections) {
+            append("\n## ").append(t).append("\n")
+            val el = runCatching { jsonStrict.parseToJsonElement(raw.trim()) }.getOrNull()?.let { unwrapJsonText(it) }
+            when (el) {
+                is JsonArray -> el.take(50).forEach { e ->
+                    val o = e as? JsonObject
+                    val ti = o?.let { (it["title"] as? JsonPrimitive)?.contentOrNull }
+                    val u = o?.let { (it["url"] as? JsonPrimitive)?.contentOrNull }
+                    when {
+                        ti != null && u != null -> append("- [").append(ti).append("](").append(u).append(")\n")
+                        o != null -> append("- ").append(
+                            o.entries.joinToString("; ") { (k, v) -> "$k: ${plain(v)}" }.take(300)
+                        ).append("\n")
+                        else -> append("- ").append(plain(e)).append("\n")
+                    }
+                }
+                is JsonObject -> el.forEach { (k, v) ->
+                    append("- **").append(k).append("**: ").append(cut(plain(v))).append("\n")
+                }
+                else -> append(cut(raw)).append("\n")
+            }
+        }
+        if (summary.isNotBlank()) append("\n## Вывод\n").append(summary).append("\n")
+    }
+
     private fun renderValue(raw: String): String {
         val el = runCatching {
             jsonStrict.parseToJsonElement(raw.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim())

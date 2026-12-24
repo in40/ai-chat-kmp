@@ -15,7 +15,7 @@ class AutomationExecutor(
     private val onProgress: (String) -> Unit,
 ) {
     sealed interface Result {
-        data class Html(val title: String, val html: String, val dataJson: String, val log: List<String>) : Result
+        data class Html(val title: String, val html: String, val dataJson: String, val md: String, val log: List<String>) : Result
         data class Text(val text: String, val log: List<String>) : Result
         data class Failed(val stepId: String, val message: String, val log: List<String>) : Result
     }
@@ -62,7 +62,8 @@ class AutomationExecutor(
                         onProgress("$tag: собираю HTML…")
                         val html = DashboardHtml.render(plan.title, sections, summary)
                         log += "$tag dashboard: ${'$'}{sections.size} секций"
-                        return Result.Html(plan.title, html, sections.joinToString("\n") { (t, v) -> "## $t\n$v" }, log)
+                        return Result.Html(plan.title, html, sections.joinToString("\n") { (t, v) -> "## $t\n$v" },
+                            DashboardHtml.renderMarkdown(plan.title, sections, summary), log)
                     }
                 }
             } catch (e: Exception) {

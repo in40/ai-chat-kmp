@@ -382,7 +382,7 @@ class ChatController(
             llmCall = automationLlm(),
             onProgress = { _autoStatus.value = it },
         )
-        return when (val r = exec.run(plan, inputs, mapOf("slx" to (_slotInfo.value["slx"]?.takeIf { it.isNotBlank() } ?: s.epaSlx))).also { _autoResult.value = it }) {
+        return when (val r = exec.run(plan, inputs, mapOf("slx" to (_slotInfo.value["slx"]?.takeIf { it.isNotBlank() } ?: s.epaSlx)))) {
             is com.in40.aichat.kmp.shared.automation.AutomationExecutor.Result.Html -> r.dataJson
             is com.in40.aichat.kmp.shared.automation.AutomationExecutor.Result.Text -> r.text
             is com.in40.aichat.kmp.shared.automation.AutomationExecutor.Result.Failed ->

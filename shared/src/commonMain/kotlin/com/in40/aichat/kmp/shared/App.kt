@@ -688,7 +688,7 @@ private fun ChatScreen(
             is com.in40.aichat.kmp.shared.automation.AutomationExecutor.Result.Html -> {
                 if (settingsRepo.settings.value.autoInChat) {
                     // Секции уже свёрнуты в markdown («## заголовок\nданные») — вставляем в диалог.
-                    chat.appendAssistantMessage("**${r.title}**\n\n" + r.dataJson)
+                    chat.appendAssistantMessage(r.md)
                 } else {
                     chat.setAutoHtml(r.title to r.html); autoHtmlShow = true
                 }
