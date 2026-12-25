@@ -108,6 +108,14 @@ class ToolDispatcher(
         return parts.joinToString("\n\n")
     }
 
+    /** Статья vs лента: без тег-страниц и разделов «все новости», с длинным слагом/датой в URL. */
+    private fun isArticleUrl(u: String): Boolean {
+        val bad = listOf("tag", "companynews", "sberpress", "investor-relations", "/all", "/news$", "press-center")
+        if (bad.any { u.contains(it, true) }) return false
+        val last = u.substringAfterLast('/').substringBefore('?')
+        return last.length > 12 || Regex("/\\d{6,8}/").containsMatchIn(u)
+    }
+
     private suspend fun fetchText(url: String): String {
         val html = http.get(url) { header("User-Agent", "Mozilla/5.0 (X11; Linux x86_64)") }.bodyAsText()
         return html
@@ -140,19 +148,25 @@ class ToolDispatcher(
             // Персональный контекст: сниппеты поисковой выдачи, но только деловые/новостные
             // домены — иначе топ выигрывают корпоративные сайты с рекламой (ЭвоКарго-кейс).
             val raw = runCatching { mcp.search("\"$clean\" новости", 6) }.getOrNull().orEmpty()
-            val media = raw.lines().filter { l -> NEWS_HOSTS.any { h -> l.contains(h) } }
-            if (media.isEmpty()) {
-                warns += "«$name»: упоминаний в новостных СМИ нет — не включена"
+            // только статьи: тег-страницы/ленты («последние новости Сбербанк») — мусор,
+            // на них модель честно пишет «упоминаний нет», и компания зря ест место в TOP.
+            val urls = digestUrlRe.findAll(raw).map { it.value }
+                .filter { u -> NEWS_HOSTS.any { h -> u.contains(h) } && isArticleUrl(u) }
+                .distinct().take(2).toList()
+            if (urls.isEmpty()) {
+                warns += "«$name»: статей в новостных СМИ нет — не включена"
                 continue
             }
-            // сниппеты СМИ часто общие («последние новости…») — читаем сами статьи,
-            // сниппеты остаются запасным вариантом, если страница не читается.
-            val urls = digestUrlRe.findAll(media.joinToString("\n")).map { it.value }.distinct().take(2).toList()
             val pages = urls.mapNotNull { u ->
                 runCatching { fetchText(u) }.getOrNull()
-                    ?.takeIf { it.isNotBlank() && it.length > 200 }?.let { "## $u\n$it" }
+                    ?.takeIf { it.isNotBlank() && it.length > 200 && it.contains(clean, true) }
+                    ?.let { "## $u\n$it" }
             }
-            val cnews = (if (pages.isNotEmpty()) pages.joinToString("\n") else media.joinToString("\n")).take(2500)
+            if (pages.isEmpty()) {
+                warns += "«$name»: статьи не читаются или без упоминания компании — не включена"
+                continue
+            }
+            val cnews = pages.joinToString("\n").take(2500)
             val search = runCatching { epaSearch("""{"query":"${clean.replace("\"", "")}"}""") }
                 .getOrElse { ew -> "EPA недоступен: ${ew.message?.take(60)}" }
             if (search.startsWith("EPA HTTP") || search.startsWith("search_companies: по"))
