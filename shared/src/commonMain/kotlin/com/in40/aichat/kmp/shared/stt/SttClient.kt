@@ -48,12 +48,14 @@ class SttClient(private val http: HttpClient = OpenAiClient.defaultClient()) {
                 },
             ))
         }
+        com.in40.aichat.kmp.shared.util.AppLog.add("STT flow: upload HTTP ${resp.status.value}")
         val up = resp.bodyAsText()
         if (resp.status.value !in 200..299) error("STT upload HTTP ${resp.status.value}: ${up.take(150)}")
         val filePath = kotlinx.serialization.json.Json.parseToJsonElement(up)
             .let { (it as kotlinx.serialization.json.JsonObject)["file_path"]?.toString()?.trim('"') }
             ?: error("STT upload: нет file_path")
         val tweaks = """{"STTWhisper-rY0al":{"audio_path":"$filePath"}}"""
+        com.in40.aichat.kmp.shared.util.AppLog.add("STT flow: run $flowId path=$filePath")
         return com.in40.aichat.kmp.shared.net.LangflowClient(http)
             .run(base, apiKey, flowId, "Распознай аудио", "stt", tweaks = tweaks, tunnel = tunnel)
             .trim()

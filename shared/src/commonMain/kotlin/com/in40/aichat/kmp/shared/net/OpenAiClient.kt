@@ -170,7 +170,20 @@ class OpenAiClient(private val http: HttpClient = defaultClient()) {
         streamChat(request).collect { ev ->
             if (ev is ChatEvent.Failed && fallback != null && !gotContent && !switched) {
                 switched = true
-                emitAll(streamChat(fallback))
+                // резерв тоже может словить транзитный reset: буферим, при провале — ещё заход
+                var attempt = 0
+                while (true) {
+                    attempt++
+                    if (attempt > 1) kotlinx.coroutines.delay(1200)
+                    val buf = mutableListOf<ChatEvent>()
+                    var fail: ChatEvent.Failed? = null
+                    streamChat(fallback).collect { f -> if (f is ChatEvent.Failed) fail = f else buf.add(f) }
+                    if (fail == null || attempt >= 2 || buf.any { it is ChatEvent.Content }) {
+                        buf.forEach { emit(it) }
+                        if (fail != null) emit(fail)
+                        break
+                    }
+                }
             } else {
                 if (ev is ChatEvent.Content) gotContent = true
                 emit(ev)
