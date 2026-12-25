@@ -339,6 +339,12 @@ class SettingsRepository(private val store: SettingsStore) {
                 ?.split('\n')?.filter { it.isNotBlank() }
                 // миграция: демо-план старой формы (без фолбэка на slx из настроек) → новый
                 ?.map { if ("Справка по клиенту" in it && "|slx" !in it) SettingsDefaults.DEMO_AUTOMATION else it }
+                // миграция: планы со старым шагом internet_search → дефолты с news_digest (чтение страниц)
+                ?.map { if ("internet_search" in it) { when {
+                        "Новости из интернета" in it -> SettingsDefaults.NEWS_AUTOMATION
+                        "Справка по клиенту" in it -> SettingsDefaults.DEMO_AUTOMATION
+                        else -> it
+                    } } else it }
                 ?.let { if (it.none { "Новости из интернета" in it }) it + SettingsDefaults.NEWS_AUTOMATION else it }
                 ?.let { if (it.none { "Дайджест новостей" in it }) it + SettingsDefaults.DIGEST_AUTOMATION else it }
                 ?: listOf(SettingsDefaults.DEMO_AUTOMATION),
