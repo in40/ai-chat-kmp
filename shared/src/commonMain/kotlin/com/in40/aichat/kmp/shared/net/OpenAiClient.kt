@@ -13,6 +13,7 @@ import io.ktor.http.contentType
 import io.ktor.http.isSuccess
 import io.ktor.utils.io.readUTF8Line
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.serialization.json.Json
@@ -164,28 +165,49 @@ class OpenAiClient(private val http: HttpClient = defaultClient()) {
      * streamChat + резервная модель: если основная упала ДО первого контента
      * (502/reset — модель стоит, сеть цела), молча повторяем запрос на fallback.
      */
+    /** После успешного резерва следующие запросы стартуют сразу с него (пока основной не оживет). */
+    var preferFallback = false
+
+    private suspend fun kotlinx.coroutines.flow.FlowCollector<ChatEvent>.runFallback(
+        fallback: ChatRequest, primary: ChatRequest,
+    ): Boolean {
+        var attempt = 0
+        while (true) {
+            attempt++
+            if (attempt > 1) {
+                com.in40.aichat.kmp.shared.util.AppLog.add("резерв: повтор $attempt")
+                kotlinx.coroutines.delay(1200)
+            }
+            val buf = mutableListOf<ChatEvent>()
+            var fail: ChatEvent.Failed? = null
+            var content = false
+            streamChat(fallback).collect { f ->
+                if (f is ChatEvent.Failed) fail = f else { buf.add(f); if (f is ChatEvent.Content) content = true }
+            }
+            if (fail == null || content || attempt >= 2) {
+                buf.forEach { emit(it) }
+                if (fail != null) emit(fail)
+                preferFallback = fail == null || content
+                return fail == null
+            }
+        }
+    }
+
     fun streamChatFallback(request: ChatRequest, fallback: ChatRequest?): Flow<ChatEvent> = flow {
+        if (fallback != null && preferFallback) {
+            com.in40.aichat.kmp.shared.util.AppLog.add("send: сразу резерв (preferFallback)")
+            if (runFallback(fallback, request)) return@flow
+            // резерв умер — пробуем основной, потом снова резерв
+        }
         var gotContent = false
         var switched = false
         streamChat(request).collect { ev ->
             if (ev is ChatEvent.Failed && fallback != null && !gotContent && !switched) {
                 switched = true
-                // резерв тоже может словить транзитный reset: буферим, при провале — ещё заход
-                var attempt = 0
-                while (true) {
-                    attempt++
-                    if (attempt > 1) kotlinx.coroutines.delay(1200)
-                    val buf = mutableListOf<ChatEvent>()
-                    var fail: ChatEvent.Failed? = null
-                    streamChat(fallback).collect { f -> if (f is ChatEvent.Failed) fail = f else buf.add(f) }
-                    if (fail == null || attempt >= 2 || buf.any { it is ChatEvent.Content }) {
-                        buf.forEach { emit(it) }
-                        if (fail != null) emit(fail)
-                        break
-                    }
-                }
+                com.in40.aichat.kmp.shared.util.AppLog.add("send: основной упал (${ev.message?.take(60)}) → резерв")
+                runFallback(fallback, request)
             } else {
-                if (ev is ChatEvent.Content) gotContent = true
+                if (ev is ChatEvent.Content) { gotContent = true; preferFallback = false }
                 emit(ev)
             }
         }
