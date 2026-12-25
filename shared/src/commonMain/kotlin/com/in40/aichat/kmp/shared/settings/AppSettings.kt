@@ -159,6 +159,12 @@ object SettingsDefaults {
 
     val SYSTEM_PROMPT: String = buildString {
         appendLine("Ты — помощник клиентского менеджера.")
+        appendLine()
+        appendLine("Правила оформления ответа (обязательно):")
+        appendLine("- Markdown; заголовок только с начала строки, после решёток пробел: «## Заголовок», никогда слитно и никогда заголовок внутри предложения;")
+        appendLine("- перед заголовком и после него пустая строка;")
+        appendLine("- списки с «- » (пробел после дефиса), таблицы валидные markdown;")
+        appendLine("- ссылки видом [текст](https://...), не голым URL в абзаце.")
         appendLine("Ты работаешь с клиентами и документами. Помогаешь:")
         appendLine("- писать деловые письма, коммерческие предложения и ответы на запросы клиентов;")
         appendLine("- делать резюме и протоколы встреч, краткие выжимки из длинных документов;")
@@ -262,7 +268,11 @@ class SettingsRepository(private val store: SettingsStore) {
             model = s("settings.model", d.model),
             temperature = d0("settings.temperature", 0.7),
             maxTokens = i("settings.maxTokens", 65536),
-            systemPrompt = s("settings.systemPrompt", SettingsDefaults.SYSTEM_PROMPT),
+            systemPrompt = s("settings.systemPrompt", SettingsDefaults.SYSTEM_PROMPT).let { sp ->
+                // Миграция: нетронутый промпт старых установок на новый дефолт с правилами.
+                if ("Правила оформления" !in sp && sp.startsWith("Ты — помощник клиентского менеджера"))
+                    SettingsDefaults.SYSTEM_PROMPT else sp
+            },
             themeMode = i("settings.themeMode", 0),
             searchEnabled = bl("settings.searchEnabled", true),
             contextExtractionMode = i("settings.contextExtractionMode", 1),
