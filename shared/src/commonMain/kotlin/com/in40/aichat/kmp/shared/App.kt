@@ -934,14 +934,15 @@ private fun CapabilityCard(
         onClick = onClick,
         shape = MaterialTheme.shapes.large,
         tonalElevation = 2.dp,
-        modifier = modifier.height(96.dp),
+        // Высота по содержимому: при крупном системном шрифте фиксированная 96dp резала подпись.
+        modifier = modifier.heightIn(min = 96.dp),
     ) {
         Column(Modifier.padding(12.dp)) {
             Icon(icon, null, modifier = Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
             Spacer(Modifier.height(8.dp))
-            Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1)
+            Text(title, style = MaterialTheme.typography.titleSmall)
             Text(subtitle, style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
