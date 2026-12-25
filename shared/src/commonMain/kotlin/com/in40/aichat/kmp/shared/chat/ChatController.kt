@@ -397,7 +397,7 @@ class ChatController(
         automationExecFlow = plan.executor
         val s = settingsRepo.settings.value
         val epa = EpaClient(mam, EpaClient.EpaSettings(baseUrl = s.epaBase, tokenBase = s.epaTokenBase))
-        val dispatcher = activeDispatcher ?: ToolDispatcher(McpToolClient(s.mcpUrl, s.mcpKey), epa, s.epaApi, s.epaSearch, s.epaSlx)
+        val dispatcher = activeDispatcher ?: ToolDispatcher(McpToolClient(s.mcpUrl, s.mcpKey), epa, s.epaApi, s.epaSearch, s.epaSlx, llmCall = automationLlm())
         val exec = com.in40.aichat.kmp.shared.automation.AutomationExecutor(
             toolCall = { name, args -> dispatcher.execute(name, args) },
             llmCall = automationLlm(),
@@ -419,7 +419,7 @@ class ChatController(
             automationExecFlow = plan.executor
             val s = settingsRepo.settings.value
             val epa = EpaClient(mam, EpaClient.EpaSettings(baseUrl = s.epaBase, tokenBase = s.epaTokenBase))
-            val dispatcher = ToolDispatcher(McpToolClient(s.mcpUrl, s.mcpKey), epa, s.epaApi, s.epaSearch, s.epaSlx)
+            val dispatcher = ToolDispatcher(McpToolClient(s.mcpUrl, s.mcpKey), epa, s.epaApi, s.epaSearch, s.epaSlx, llmCall = automationLlm())
             val exec = com.in40.aichat.kmp.shared.automation.AutomationExecutor(
                 toolCall = { name, args -> dispatcher.execute(name, args) },
                 llmCall = automationLlm(),
@@ -441,6 +441,7 @@ class ChatController(
 - get_client_data(аргумент slxId) — карточка клиента ИФТ;
 - internet_search(аргументы query, count) — поиск в интернете;
 - news_digest(аргументы query, count) — поиск + текст найденных страниц (для дайджестов);
+- top_clients(аргумент count) — новости за сутки → TOP-N компаний → slxId → карточки ИФТ;
 - get_current_datetime() — текущие дата и время.
 Ответь СТРОГО одним JSON без пояснений по схеме:
 {"title":"название","executor":"flow|model|active","params":[{"name":"latynica","label":"подпись","default":""}],
@@ -517,7 +518,7 @@ class ChatController(
                 EpaClient.EpaSettings(baseUrl = s.epaBase, tokenBase = s.epaTokenBase),
             )
             val autoMap = automationByName()
-            val dispatcher = ToolDispatcher(mcp, epa, s.epaApi, s.epaSearch, s.epaSlx,
+            val dispatcher = ToolDispatcher(mcp, epa, s.epaApi, s.epaSearch, s.epaSlx, llmCall = automationLlm(),
                 automationCall = { name, argsJson ->
                     val raw = autoMap[name] ?: return@ToolDispatcher null
                     val inputs = runCatching {

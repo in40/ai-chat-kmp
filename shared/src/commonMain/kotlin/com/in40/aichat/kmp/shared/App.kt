@@ -566,10 +566,11 @@ private fun ChatScreen(
                 if (messages.isEmpty() && streamingText.isEmpty()) {
                     EmptyState(
                     orbSpeed = settings.orbSpeed,
+                    depth = settings.digestDepth,
                     onAsk = { input = it },
-                    onRun = { name ->
+                    onRun = { name, inputs ->
                         chat.automationPlans().firstOrNull { it.first == name }?.let {
-                            chat.runAutomation(it.second, emptyMap(), scope)
+                            chat.runAutomation(it.second, inputs, scope)
                         }
                     },
                     hint = chat.slotInfo.collectAsState().value["slx"]?.let { "Клиент $it — справка" },
@@ -875,8 +876,9 @@ private fun ChatScreen(
 @Composable
 private fun EmptyState(
     orbSpeed: Float,
+    depth: Int,
     onAsk: (String) -> Unit,
-    onRun: (String) -> Unit,
+    onRun: (String, Map<String, String>) -> Unit,
     hint: String?,
 ) {
     Column(
@@ -901,10 +903,12 @@ private fun EmptyState(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                CapabilityCard(Modifier.weight(1f), Icons.Filled.Description, "Справка по клиенту",
-                    "карточка ИФТ + новости, slx из настроек") { onRun("Справка по клиенту") }
+                CapabilityCard(Modifier.weight(1f), Icons.Filled.Description, "TOP $depth",
+                    "кто на слуху: новости за сутки → карточки ИФТ") {
+                    onRun("Кто на слуху", mapOf("count" to depth.toString()))
+                }
                 CapabilityCard(Modifier.weight(1f), Icons.Filled.Public, "Новости из интернета",
-                    "свежие заголовки со ссылками") { onRun("Новости из интернета") }
+                    "свежие заголовки со ссылками") { onRun("Новости из интернета", emptyMap()) }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 CapabilityCard(Modifier.weight(1f), Icons.Filled.Email, "Письмо клиенту",
@@ -914,7 +918,7 @@ private fun EmptyState(
             }
         }
         hint?.let {
-            TextButton(onClick = { onRun("Справка по клиенту") }, modifier = Modifier.padding(top = 6.dp)) {
+            TextButton(onClick = { onRun("Справка по клиенту", emptyMap()) }, modifier = Modifier.padding(top = 6.dp)) {
                 Text("▶ $it", style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.primary)
             }
@@ -1483,6 +1487,15 @@ private fun SettingsScreen(
             switchRow("«определи из контекста»", saved.contextFallback) { v -> upd { it.copy(contextFallback = v) } }
             switchRow("Экстракция без reasoning", saved.extractionNoThinking) { v -> upd { it.copy(extractionNoThinking = v) } }
             switchRow("Результат автоматизаций — в диалог", saved.autoInChat) { v -> upd { it.copy(autoInChat = v) } }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Глубина дайджеста (TOP-N)", style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.weight(1f))
+                OutlinedTextField(
+                    value = saved.digestDepth.toString(), onValueChange = { v: String ->
+                        upd { it.copy(digestDepth = v.filter { c -> c.isDigit() }.take(2).toIntOrNull()?.coerceIn(1, 10) ?: 1) }
+                    }, modifier = Modifier.width(72.dp), singleLine = true,
+                )
+            }
             switchRow("Резервная модель 35B при сбое", saved.backupModel) { v -> upd { it.copy(backupModel = v) } }
             switchRow("Живой markdown при стриминге", saved.streamLiveMarkdown) { v -> upd { it.copy(streamLiveMarkdown = v) } }
             pick("Уточнять чем:", listOf(

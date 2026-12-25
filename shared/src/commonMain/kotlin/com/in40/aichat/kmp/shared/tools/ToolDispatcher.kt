@@ -24,6 +24,8 @@ class ToolDispatcher(
     private val defaultSlx: String = SettingsDefaults.EPA_SLX,
     /** Автоматизации как инструменты: имя → результат; null — не наша. */
     private val automationCall: (suspend (name: String, argumentsJson: String) -> String?)? = null,
+    /** LLM для внутренних нужд инструментов (извлечение компаний из новостей). */
+    private val llmCall: (suspend (sys: String, prompt: String) -> String)? = null,
 ) {
 
     /** Источники текущего запроса (API/инструменты/интернет) — показываются под ответом. */
@@ -41,6 +43,7 @@ class ToolDispatcher(
             TOOL_EPA_SEARCH -> epaSearch(argumentsJson)
             TOOL_DATE -> com.in40.aichat.kmp.shared.net.nowLine() // боевой DateTool — локально, не MCP
             TOOL_NEWS_DIGEST -> newsDigest(argumentsJson)
+            TOOL_TOP_CLIENTS -> topClients(argumentsJson)
             else -> mcp.execute(name, argumentsJson)
         }
         recordSource(name, argumentsJson, out)
@@ -104,6 +107,55 @@ class ToolDispatcher(
             .trim().take(2500)
     }
 
+    /**
+     * TOP-N «кто на слуху»: новости за сутки → модель выделяет компании →
+     * EPA-поиск каждой → карточка клиента. Возвращает JSON-массив со всеми данными.
+     */
+    private suspend fun topClients(argumentsJson: String): String {
+        val n = arg(argumentsJson, "count")?.toIntOrNull()?.coerceIn(1, 10) ?: 5
+        val news = mcp.search("новости компаний России за последние 24 часа", 10)
+        val names = extractCompanies(news, n)
+        if (names.isEmpty()) return "top_clients: компании в новостях не найдены"
+        val out = StringBuilder("[")
+        for (name in names) {
+            val search = epaSearch("""{"query":"${name.replace("\"", "")}"}""")
+            val slx = Regex("\"slxId\"\\s*:\\s*\"([^\"]+)\"").find(search)?.groupValues?.get(1).orEmpty()
+            val card = if (slx.isNotEmpty()) epaClientInfo("""{"slxId":"$slx"}""") else "\"\""
+            if (out.length > 1) out.append(",")
+            out.append("{\"company\":").append(jsonStr(name))
+                .append(",\"slxId\":").append(jsonStr(slx))
+                .append(",\"card\":").append(card.ifBlank { "\"\"" })
+                .append(",\"news\":").append(jsonStr(news.take(1500))).append("}")
+        }
+        out.append("]")
+        recordSource(TOOL_TOP_CLIENTS, argumentsJson, "EPA API · поиск компаний TOP-$n")
+        return out.toString()
+    }
+
+    private fun jsonStr(v: String) = kotlinx.serialization.json.Json.encodeToString(
+        kotlinx.serialization.json.JsonPrimitive.serializer(), kotlinx.serialization.json.JsonPrimitive(v),
+    )
+
+    private suspend fun extractCompanies(news: String, n: Int): List<String> {
+        val prompt = "Из текста новостей выбери $n компаний-брендов с наибольшим числом упоминаний. " +
+            "Верни ТОЛЬКО JSON-массив названий без кавычек в элементах. Текст:\n" + news.take(4000)
+        val llm = llmCall?.invoke("Ты извлекаешь названия компаний. Отвечай только JSON-массивом.", prompt)
+        val fromLlm = llm?.let { raw ->
+            runCatching {
+                val arr = kotlinx.serialization.json.Json.parseToJsonElement(
+                    raw.substring(raw.indexOf('['), raw.lastIndexOf(']') + 1),
+                ) as? kotlinx.serialization.json.JsonArray
+                arr?.mapNotNull { (it as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull }
+                    ?.filter { it.isNotBlank() }?.take(n)
+            }.getOrNull()
+        }.orEmpty()
+        if (fromLlm.isNotEmpty()) return fromLlm
+        // без модели: слова с большой буквы из заголовков
+        return Regex("[А-ЯЁ][а-яёa-zA-Z0-9-]{3,}").findAll(news).map { it.value }
+            .groupingBy { it }.eachCount().entries.sortedByDescending { it.value }
+            .take(n).map { it.key }
+    }
+
     private suspend fun epaClientInfo(argumentsJson: String): String {
         val slx = arg(argumentsJson, "slxId") ?: defaultSlx
         val (code, text) = epa.callApi(cardUrl(epaApi, slx))
@@ -147,5 +199,6 @@ class ToolDispatcher(
         const val TOOL_EPA_CLIENT = "get_client_data"
         const val TOOL_EPA_SEARCH = "search_companies"
         const val TOOL_NEWS_DIGEST = "news_digest"
+        const val TOOL_TOP_CLIENTS = "top_clients"
     }
 }

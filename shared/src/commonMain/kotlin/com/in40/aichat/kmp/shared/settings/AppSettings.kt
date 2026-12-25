@@ -30,6 +30,8 @@ data class AppSettings(
     val autoInChat: Boolean = false,
     /** Живой markdown во время стрима: готовые блоки рендерятся, хвост — сырым. */
     val streamLiveMarkdown: Boolean = true,
+    /** Сколько компаний в сценарии «TOP-N» (кнопка на старте). */
+    val digestDepth: Int = 2,
     /** STT через Langflow-flow на langflow2 вместо прямого whisper-эндпоинта. */
     val sttUseFlow: Boolean = false,
     /** Потолок голосовой записи в секундах (лимит STT-эндпоинта). */
@@ -53,7 +55,7 @@ data class AppSettings(
     /** Библиотека сценариев-шаблонов (редактируется в настройках). */
     val promptTemplates: List<String> = SettingsDefaults.DEFAULT_PROMPT_TEMPLATES,
     /** Пользовательские автоматизации: JSON-планы (AutomationCodec). */
-    val automations: List<String> = listOf(SettingsDefaults.DEMO_AUTOMATION, SettingsDefaults.NEWS_AUTOMATION, SettingsDefaults.DIGEST_AUTOMATION),
+    val automations: List<String> = listOf(SettingsDefaults.DEMO_AUTOMATION, SettingsDefaults.NEWS_AUTOMATION, SettingsDefaults.DIGEST_AUTOMATION, SettingsDefaults.TOP_AUTOMATION),
     /** "bench" — внешняя модель напрямую; "flow" — ИФТ Langflow. */
     val llmMode: String = "bench",
     val sttUrl: String = SettingsDefaults.STT_URL,
@@ -124,6 +126,34 @@ object SettingsDefaults {
                 com.in40.aichat.kmp.shared.automation.AutoStep.Dashboard(
                     "report",
                     sections = listOf(com.in40.aichat.kmp.shared.automation.AutoSection("Новости", "{news}")),
+                ),
+            ),
+        ),
+    )
+
+    /** «Кто на слуху»: новости за сутки → компании → slxId → карточки → summary и идеи. */
+    val TOP_AUTOMATION: String = com.in40.aichat.kmp.shared.automation.AutomationCodec.encode(
+        com.in40.aichat.kmp.shared.automation.AutomationPlan(
+            title = "Кто на слуху",
+            params = listOf(com.in40.aichat.kmp.shared.automation.AutoParam("count", "Сколько компаний", "2")),
+            executor = "model",
+            steps = listOf(
+                com.in40.aichat.kmp.shared.automation.AutoStep.Tool(
+                    "top", "top_clients", mapOf("count" to "{count}"),
+                ),
+                com.in40.aichat.kmp.shared.automation.AutoStep.Llm(
+                    "summary",
+                    "Вот JSON-массив компаний из новостей за сутки с карточками клиентов ИФТ. " +
+                        "Для каждой компании: 2-3 строки — о чём говорили в новостях, суть карточки клиента " +
+                        "и конкретная идея, что предложить этому клиенту на основе новостей. Пиши по-русски, " +
+                        "компанию называй заголовком ###. Данные:\n{top}",
+                ),
+                com.in40.aichat.kmp.shared.automation.AutoStep.Dashboard(
+                    "report",
+                    sections = listOf(
+                        com.in40.aichat.kmp.shared.automation.AutoSection("Сводка и идеи", "{summary}"),
+                        com.in40.aichat.kmp.shared.automation.AutoSection("Данные", "{top}"),
+                    ),
                 ),
             ),
         ),
@@ -245,6 +275,7 @@ class SettingsRepository(private val store: SettingsStore) {
             "settings.autoInChat" to b(settings.autoInChat),
             "settings.streamLiveMarkdown" to b(settings.streamLiveMarkdown),
             "settings.sttUseFlow" to b(settings.sttUseFlow),
+            "settings.digestDepth" to settings.digestDepth.toString(),
             "settings.voiceMaxSeconds" to settings.voiceMaxSeconds.toString(),
             "settings.defaultSendToModel" to b(settings.defaultSendToModel),
             "settings.ttsVoice" to settings.ttsVoice,
@@ -321,6 +352,7 @@ class SettingsRepository(private val store: SettingsStore) {
             autoInChat = bl("settings.autoInChat", false),
             streamLiveMarkdown = bl("settings.streamLiveMarkdown", true),
             sttUseFlow = bl("settings.sttUseFlow", false),
+            digestDepth = i("settings.digestDepth", 2),
             voiceMaxSeconds = i("settings.voiceMaxSeconds", 60),
             defaultSendToModel = bl("settings.defaultSendToModel", false),
             ttsVoice = s("settings.ttsVoice", "irina"),
@@ -347,6 +379,7 @@ class SettingsRepository(private val store: SettingsStore) {
                     } } else it }
                 ?.let { if (it.none { "Новости из интернета" in it }) it + SettingsDefaults.NEWS_AUTOMATION else it }
                 ?.let { if (it.none { "Дайджест новостей" in it }) it + SettingsDefaults.DIGEST_AUTOMATION else it }
+                ?.let { if (it.none { "Кто на слуху" in it }) it + SettingsDefaults.TOP_AUTOMATION else it }
                 ?: listOf(SettingsDefaults.DEMO_AUTOMATION),
             llmMode = s("settings.llmMode", "bench"),
             sttUrl = s("settings.sttUrl", SettingsDefaults.STT_URL),
