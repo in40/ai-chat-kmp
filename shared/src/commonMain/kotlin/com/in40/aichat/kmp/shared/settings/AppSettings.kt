@@ -11,6 +11,8 @@ data class AppSettings(
     val model: String,
     val temperature: Double = 0.7,
     val maxTokens: Int = 65536,
+    /** Резервная модель при сбое основной (внешний режим). */
+    val backupModel: Boolean = true,
     val systemPrompt: String = SettingsDefaults.SYSTEM_PROMPT,
     /** 0 — системная, 1 — светлая, 2 — тёмная. */
     val themeMode: Int = 0,
@@ -80,6 +82,8 @@ object SettingsDefaults {
     const val BASE_URL = "https://chat.sorokinonline.com/chat27b/v1"
     const val API_KEY = "sk-22c7d786a8c5f6cdd6e0ef3b88cdb9d1d7f435ba31726dff"
     const val MODEL = "qwen3.5-27b-q8-mtp-vision"
+    const val BACKUP_URL = "https://chat.sorokinonline.com/chat122b/v1"
+    const val BACKUP_MODEL = "qwen3.5-122b"
     const val STT_URL = "https://langflow2.sorokinonline.com/stt"
     const val STT_FLOW_URL = "https://langflow2.sorokinonline.com"
     const val STT_FLOW_ID = "2d73abcc-e32e-4e65-9210-91c68d61da9e"
@@ -229,6 +233,7 @@ class SettingsRepository(private val store: SettingsStore) {
             "settings.model" to settings.model,
             "settings.temperature" to settings.temperature.toString(),
             "settings.maxTokens" to settings.maxTokens.toString(),
+            "settings.backupModel" to b(settings.backupModel),
             "settings.systemPrompt" to settings.systemPrompt,
             "settings.themeMode" to settings.themeMode.toString(),
             "settings.searchEnabled" to b(settings.searchEnabled),
@@ -300,6 +305,7 @@ class SettingsRepository(private val store: SettingsStore) {
             model = s("settings.model", d.model),
             temperature = d0("settings.temperature", 0.7),
             maxTokens = i("settings.maxTokens", 65536),
+            backupModel = bl("settings.backupModel", true),
             systemPrompt = s("settings.systemPrompt", SettingsDefaults.SYSTEM_PROMPT).let { sp ->
                 // Миграция: нетронутый промпт старых установок на новый дефолт с правилами.
                 if ("Правила оформления" !in sp && sp.startsWith("Ты — помощник клиентского менеджера"))

@@ -197,9 +197,9 @@ class ChatController(
                 if (useFlow) {
                     sb.append(flowAsk(s, prompt))
                 } else {
-                    client.streamChat(
-                        ChatRequest(s.baseUrl, s.apiKey, s.model, listOf(ChatMessage(Role.USER, prompt)), maxTokens = s.maxTokens, noThinking = s.extractionNoThinking)
-                    ).collect { ev -> if (ev is ChatEvent.Content) sb.append(ev.text) }
+                    val req = ChatRequest(s.baseUrl, s.apiKey, s.model, listOf(ChatMessage(Role.USER, prompt)), maxTokens = s.maxTokens, noThinking = s.extractionNoThinking)
+                    client.streamChatFallback(req, backupReq(s, req))
+                        .collect { ev -> if (ev is ChatEvent.Content) sb.append(ev.text) }
                 }
             }
         }
@@ -330,6 +330,13 @@ class ChatController(
             session, tunnel = mam.tunnelClient(),
         )
 
+    /** Резервный запрос на 35B (chat122b), если основная внешняя модель недоступна. */
+    private fun backupReq(s: AppSettings, main: ChatRequest): ChatRequest? =
+        if (!s.backupModel || s.baseUrl == com.in40.aichat.kmp.shared.settings.SettingsDefaults.BACKUP_URL) null
+        else main.copy(baseUrl = com.in40.aichat.kmp.shared.settings.SettingsDefaults.BACKUP_URL,
+            apiKey = s.apiKey.ifBlank { "sk-22c7d786a8c5f6cdd6e0ef3b88cdb9d1d7f435ba31726dff" },
+            model = com.in40.aichat.kmp.shared.settings.SettingsDefaults.BACKUP_MODEL)
+
     /** LLM-шаги автоматизаций: исполнитель из плана (ИФТ/внешняя/активная цель). */
     private fun automationLlm(): suspend (String, String) -> String {
         val s = settingsRepo.settings.value
@@ -340,13 +347,13 @@ class ChatController(
             if (useFlow) {
                 sb.append(flowAsk(s, prompt, system = sys))
             } else {
-                client.streamChat(
-                    ChatRequest(
-                        s.baseUrl, s.apiKey, s.model,
-                        listOf(ChatMessage(Role.SYSTEM, sys), ChatMessage(Role.USER, prompt)),
-                        maxTokens = s.maxTokens,
-                    ),
-                ).collect { ev -> if (ev is ChatEvent.Content) sb.append(ev.text) }
+                val req = ChatRequest(
+                    s.baseUrl, s.apiKey, s.model,
+                    listOf(ChatMessage(Role.SYSTEM, sys), ChatMessage(Role.USER, prompt)),
+                    maxTokens = s.maxTokens,
+                )
+                client.streamChatFallback(req, backupReq(s, req))
+                    .collect { ev -> if (ev is ChatEvent.Content) sb.append(ev.text) }
             }
             sb.toString()
         }
@@ -547,7 +554,7 @@ class ChatController(
                 while (round < 4) {
                     round++
                     val calls = mutableListOf<ToolCall>()
-                    client.streamChat(
+                    client.streamChatFallback(
                         ChatRequest(
                             baseUrl = s.baseUrl,
                             apiKey = s.apiKey,
@@ -556,7 +563,9 @@ class ChatController(
                             temperature = s.temperature,
                             maxTokens = s.maxTokens,
                             tools = toolDefs,
-                        )
+                        ),
+                        backupReq(s, ChatRequest(s.baseUrl, s.apiKey, s.model, msgs,
+                            temperature = s.temperature, maxTokens = s.maxTokens, tools = toolDefs)),
                     ).collect { event ->
                         when (event) {
                             is ChatEvent.Content -> {

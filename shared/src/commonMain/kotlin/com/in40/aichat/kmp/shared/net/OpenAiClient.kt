@@ -13,6 +13,7 @@ import io.ktor.http.contentType
 import io.ktor.http.isSuccess
 import io.ktor.utils.io.readUTF8Line
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -155,6 +156,24 @@ class OpenAiClient(private val http: HttpClient = defaultClient()) {
             }
         } catch (e: Exception) {
             emit(ChatEvent.Failed(e.message ?: "network error"))
+        }
+    }
+
+    /**
+     * streamChat + резервная модель: если основная упала ДО первого контента
+     * (502/reset — модель стоит, сеть цела), молча повторяем запрос на fallback.
+     */
+    fun streamChatFallback(request: ChatRequest, fallback: ChatRequest?): Flow<ChatEvent> = flow {
+        var gotContent = false
+        var switched = false
+        streamChat(request).collect { ev ->
+            if (ev is ChatEvent.Failed && fallback != null && !gotContent && !switched) {
+                switched = true
+                emitAll(streamChat(fallback))
+            } else {
+                if (ev is ChatEvent.Content) gotContent = true
+                emit(ev)
+            }
         }
     }
 

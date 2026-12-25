@@ -1483,6 +1483,7 @@ private fun SettingsScreen(
             switchRow("«определи из контекста»", saved.contextFallback) { v -> upd { it.copy(contextFallback = v) } }
             switchRow("Экстракция без reasoning", saved.extractionNoThinking) { v -> upd { it.copy(extractionNoThinking = v) } }
             switchRow("Результат автоматизаций — в диалог", saved.autoInChat) { v -> upd { it.copy(autoInChat = v) } }
+            switchRow("Резервная модель 35B при сбое", saved.backupModel) { v -> upd { it.copy(backupModel = v) } }
             switchRow("Живой markdown при стриминге", saved.streamLiveMarkdown) { v -> upd { it.copy(streamLiveMarkdown = v) } }
             pick("Уточнять чем:", listOf(
                 (if (saved.extractionTarget == 0) "Модель ✓" else "Модель") to { upd { it.copy(extractionTarget = 0) } },
