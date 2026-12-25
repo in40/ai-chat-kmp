@@ -155,13 +155,12 @@ object SettingsDefaults {
                     "Вот JSON-массив компаний из новостей за сутки с карточками клиентов ИФТ. " +
                         "Для каждой компании: 2-3 строки — о чём говорили в новостях, суть карточки клиента " +
                         "и конкретная идея, что предложить этому клиенту на основе новостей. Пиши по-русски, " +
-                        "компанию называй заголовком ###; если в данных есть массив warnings — отдельным блоком в конце перечисли, что было недоступно и почему. Данные:\n{top}",
+                        "компанию называй заголовком ###; не выдумывай новости — если у компании новостной контекст пуст, так и напиши; если в данных есть массив warnings — отдельным блоком в конце перечисли, что было недоступно и почему. Данные:\n{top}",
                 ),
                 com.in40.aichat.kmp.shared.automation.AutoStep.Dashboard(
                     "report",
                     sections = listOf(
                         com.in40.aichat.kmp.shared.automation.AutoSection("Сводка и идеи", "{summary}"),
-                        com.in40.aichat.kmp.shared.automation.AutoSection("Данные", "{top}"),
                     ),
                 ),
             ),
@@ -388,6 +387,7 @@ class SettingsRepository(private val store: SettingsStore) {
                     } } else it }
                 ?.let { if (it.none { "Новости из интернета" in it }) it + SettingsDefaults.NEWS_AUTOMATION else it }
                 ?.let { if (it.none { "Дайджест новостей" in it }) it + SettingsDefaults.DIGEST_AUTOMATION else it }
+                ?.let { it.map { a -> if ("Кто на слуху" in a && "Данные" in a) SettingsDefaults.TOP_AUTOMATION else a } }
                 ?.let { if (it.none { "Кто на слуху" in it }) it + SettingsDefaults.TOP_AUTOMATION else it }
                 ?: listOf(SettingsDefaults.DEMO_AUTOMATION),
             llmMode = s("settings.llmMode", "bench"),

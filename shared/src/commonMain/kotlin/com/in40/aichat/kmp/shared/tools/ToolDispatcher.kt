@@ -114,32 +114,42 @@ class ToolDispatcher(
      */
     private suspend fun topClients(argumentsJson: String): String {
         val n = arg(argumentsJson, "count")?.toIntOrNull()?.coerceIn(1, 10) ?: 5
-        val warns0 = mutableListOf<String>()
-        val news = runCatching { mcp.search("новости компаний России за последние 24 часа", 10) }
-            .getOrElse { ew -> warns0 += "Поиск новостей недоступен: ${ew.message?.take(60)}"; "" }
-        if (news.isBlank()) return "[{\"warnings\":" + jsonStr(warns0.joinToString("; ")) + "}]"
-        val names = extractCompanies(news, n)
-        if (names.isEmpty()) return "top_clients: компании в новостях не найдены"
+        val warns = mutableListOf<String>()
+        val feed = runCatching { mcp.search("новости компаний России за последние 24 часа", 10) }
+            .getOrElse { ew -> warns += "Поиск новостей недоступен: ${ew.message?.take(60)}"; "" }
+        if (feed.isBlank()) return "[{\"warnings\":" + jsonStr(warns.joinToString("; ")) + "}]"
+        val candidates = extractCompanies(feed, n * 2)
+        if (candidates.isEmpty()) return "[{\"warnings\":" + jsonStr("Компании в новостях не найдены") + "}]"
         val out = StringBuilder("[")
-        val warns = warns0
-        for (name in names) {
-            val search = runCatching { epaSearch("""{"query":"${name.replace("\"", "")}"}""") }
+        var kept = 0
+        for (name in candidates) {
+            if (kept >= n) break
+            val clean = name.replace(Regex("^(ПАО|ОАО|АО|ПАО)\\s*"), "").trim().trim('«', '»')
+            // персональный новостной контекст компании, а не общий фид агрегатора
+            val cnews = runCatching { mcp.search("\"$clean\" новости", 4) }.getOrNull().orEmpty()
+            if (kept < n && !cnews.contains(clean, ignoreCase = true)) {
+                warns += "«$name»: свежих упоминаний в новостях нет — не включена"
+                continue
+            }
+            val search = runCatching { epaSearch("""{"query":"${clean.replace("\"", "")}"}""") }
                 .getOrElse { ew -> "EPA недоступен: ${ew.message?.take(60)}" }
             if (search.startsWith("EPA HTTP") || search.startsWith("search_companies: по"))
-                warns += "EPA недоступен для «$name» (${search.take(60)})"
+                warns += "EPA недоступен для «$clean» (${search.take(60)})"
             val slx = Regex("\"slxId\"\\s*:\\s*\"([^\"]+)\"").find(search)?.groupValues?.get(1).orEmpty()
-            if (slx.isEmpty() && !search.startsWith("EPA HTTP")) warns += "Компания «$name» не найдена в EPA"
+            if (slx.isEmpty() && !search.startsWith("EPA HTTP")) warns += "Компания «$clean» не найдена в EPA"
             val card = if (slx.isNotEmpty()) runCatching { epaClientInfo("""{"slxId":"$slx"}""") }
-                .getOrElse { ew -> warns += "Карточка «$name» недоступна: ${ew.message?.take(60)}"; "\"\"" } else "\"\""
+                .getOrElse { ew -> warns += "Карточка «$clean» недоступна: ${ew.message?.take(60)}"; "\"\"" } else "\"\""
             if (out.length > 1) out.append(",")
-            out.append("{\"company\":").append(jsonStr(name))
+            out.append("{\"company\":").append(jsonStr(clean))
                 .append(",\"slxId\":").append(jsonStr(slx))
                 .append(",\"card\":").append(card.ifBlank { "\"\"" })
-                .append(",\"news\":").append(jsonStr(news.take(1500))).append("}")
+                .append(",\"news\":").append(jsonStr(cnews.take(2000))).append("}")
+            kept++
         }
         if (warns.isNotEmpty()) {
             val w = warns.joinToString(",") { jsonStr(it) }
-            out.append(",{\"warnings\":[").append(w).append("]}")
+            if (out.isNotEmpty()) out.append(",")
+            out.append("{\"warnings\":[").append(w).append("]}")
         }
         out.append("]")
         recordSource(TOOL_TOP_CLIENTS, argumentsJson, "EPA API · поиск компаний TOP-$n")
