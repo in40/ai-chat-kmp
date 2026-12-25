@@ -84,8 +84,13 @@ class ToolDispatcher(
     private suspend fun newsDigest(argumentsJson: String): String {
         val q = arg(argumentsJson, "query") ?: return "news_digest: не указан query"
         val count = arg(argumentsJson, "count")?.toIntOrNull()?.coerceIn(1, 6) ?: 4
+        return digestText(q, count)
+    }
+
+    /** Поиск + чтение страниц: «## url\nтекст» на каждую; ошибки помечены, не валят шаг. */
+    private suspend fun digestText(q: String, count: Int): String {
         val search = runCatching { mcp.search(q, count + 2) }
-            .getOrElse { return "news_digest: поиск недоступен: ${it.message?.take(80)}" }
+            .getOrElse { return "поиск недоступен: ${it.message?.take(80)}" }
         val urls = digestUrlRe.findAll(search).map { it.value }
             .filter { !it.contains("google.") && !it.contains("yandex.") }.distinct().take(count).toList()
         if (urls.isEmpty()) return "news_digest: по запросу «$q» ничего не найдено"
@@ -126,7 +131,7 @@ class ToolDispatcher(
             if (kept >= n) break
             val clean = name.replace(Regex("^(ПАО|ОАО|АО|ПАО)\\s*"), "").trim().trim('«', '»')
             // персональный новостной контекст компании, а не общий фид агрегатора
-            val cnews = runCatching { mcp.search("\"$clean\" новости", 4) }.getOrNull().orEmpty()
+            val cnews = runCatching { digestText("\"$clean\" новости", 2) }.getOrNull().orEmpty()
             if (kept < n && !cnews.contains(clean, ignoreCase = true)) {
                 warns += "«$name»: свежих упоминаний в новостях нет — не включена"
                 continue

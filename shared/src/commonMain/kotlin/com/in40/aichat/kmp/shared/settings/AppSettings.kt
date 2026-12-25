@@ -125,15 +125,15 @@ object SettingsDefaults {
                 ),
                 com.in40.aichat.kmp.shared.automation.AutoStep.Llm(
                     "digest",
-                    "Сожми в 5 коротких буллетов по-русски; каждый буллет — факт и ссылка вида " +
-                        "[источник](url); дубли объедини; в конце укажи, какие страницы прочитать " +
-                        "не удалось. Страницы:\n{pages}",
+                    "Первой строкой напиши «Просмотрено N страниц, прочитано M» (N — сколько блоков «## url» " +
+                        "в данных, M — без пометки о нечитаемости). Дальше сожми в 5 коротких буллетов " +
+                        "по-русски; каждый буллет — факт и ссылка вида [источник](url); дубли объедини. " +
+                        "Ссылки и голые URL больше не перечисляй. Страницы:\n{pages}",
                 ),
                 com.in40.aichat.kmp.shared.automation.AutoStep.Dashboard(
                     "report",
                     sections = listOf(
                         com.in40.aichat.kmp.shared.automation.AutoSection("Дайджест", "{digest}"),
-                        com.in40.aichat.kmp.shared.automation.AutoSection("Источники", "{pages}"),
                     ),
                 ),
             ),
@@ -387,7 +387,8 @@ class SettingsRepository(private val store: SettingsStore) {
                     } } else it }
                 ?.let { if (it.none { "Новости из интернета" in it }) it + SettingsDefaults.NEWS_AUTOMATION else it }
                 ?.let { if (it.none { "Дайджест новостей" in it }) it + SettingsDefaults.DIGEST_AUTOMATION else it }
-                ?.let { it.map { a -> if ("Кто на слуху" in a && "Данные" in a) SettingsDefaults.TOP_AUTOMATION else a } }
+                ?.let { it.map { a -> if ("Кто на слуху" in a && "Данные" in a) SettingsDefaults.TOP_AUTOMATION
+                        else if ("Новости из интернета" in a && "Источники" in a) SettingsDefaults.NEWS_AUTOMATION else a } }
                 ?.let { if (it.none { "Кто на слуху" in it }) it + SettingsDefaults.TOP_AUTOMATION else it }
                 ?: listOf(SettingsDefaults.DEMO_AUTOMATION),
             llmMode = s("settings.llmMode", "bench"),
