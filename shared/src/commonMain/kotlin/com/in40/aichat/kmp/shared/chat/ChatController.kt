@@ -24,6 +24,7 @@ import com.in40.aichat.kmp.shared.tools.ToolRegistry
 import com.in40.aichat.kmp.shared.util.ContextExtractor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.serialization.json.put
+import com.in40.aichat.kmp.shared.stt.SttClient
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
