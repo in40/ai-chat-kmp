@@ -78,6 +78,7 @@ class ToolDispatcher(
         "rbc.ru", "ria.ru", "tass.ru", "vedomosti.ru", "kommersant.ru", "interfax.ru",
         "iz.ru", "gazeta.ru", "1prime.ru", "banki.ru", "forbes.ru", "ved", "expert.ru",
         "aif.ru", "mk.ru", "lenta.ru", "rspp.ru", "government.ru",
+        "finam.ru", "tbank.ru", "vedomosti.ru", "rbc.ru",
     ) + listOf()
 
     private val digestUrlRe = Regex("""https?://[^\s"'<>)\]]+""")
@@ -140,11 +141,18 @@ class ToolDispatcher(
             // домены — иначе топ выигрывают корпоративные сайты с рекламой (ЭвоКарго-кейс).
             val raw = runCatching { mcp.search("\"$clean\" новости", 6) }.getOrNull().orEmpty()
             val media = raw.lines().filter { l -> NEWS_HOSTS.any { h -> l.contains(h) } }
-            if (media.none { it.contains(clean, ignoreCase = true) }) {
+            if (media.isEmpty()) {
                 warns += "«$name»: упоминаний в новостных СМИ нет — не включена"
                 continue
             }
-            val cnews = media.joinToString("\n").take(2000)
+            // сниппеты СМИ часто общие («последние новости…») — читаем сами статьи,
+            // сниппеты остаются запасным вариантом, если страница не читается.
+            val urls = digestUrlRe.findAll(media.joinToString("\n")).map { it.value }.distinct().take(2).toList()
+            val pages = urls.mapNotNull { u ->
+                runCatching { fetchText(u) }.getOrNull()
+                    ?.takeIf { it.isNotBlank() && it.length > 200 }?.let { "## $u\n$it" }
+            }
+            val cnews = (if (pages.isNotEmpty()) pages.joinToString("\n") else media.joinToString("\n")).take(2500)
             val search = runCatching { epaSearch("""{"query":"${clean.replace("\"", "")}"}""") }
                 .getOrElse { ew -> "EPA недоступен: ${ew.message?.take(60)}" }
             if (search.startsWith("EPA HTTP") || search.startsWith("search_companies: по"))
