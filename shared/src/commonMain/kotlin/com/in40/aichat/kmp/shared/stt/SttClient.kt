@@ -2,6 +2,10 @@ package com.in40.aichat.kmp.shared.stt
 
 import com.in40.aichat.kmp.shared.net.OpenAiClient
 import io.ktor.client.HttpClient
+import io.ktor.client.request.header
+import io.ktor.client.request.post
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.HeadersBuilder
 import io.ktor.client.request.forms.MultiPartFormDataContent
 import io.ktor.client.request.forms.formData
 import io.ktor.client.request.header
@@ -22,16 +26,36 @@ import kotlinx.serialization.json.jsonObject
  */
 class SttClient(private val http: HttpClient = OpenAiClient.defaultClient()) {
 
-    /** Распознавание через Langflow-flow (аудио файлом в теле run-API). */
-    @OptIn(kotlin.io.encoding.ExperimentalEncodingApi::class)
+    /**
+     * Распознавание через Langflow STT-flow (langflow2, flow «STT API»):
+     * wav грузится в /files/upload/{flowId}, путь передаётся tweak'ом audio_path
+     * ноды STTWhisper (у connected-полей твики не работают — поэтому приоритет
+     * audio_path зашит в код ноды).
+     */
     suspend fun transcribeFlow(langflowUrl: String, apiKey: String, flowId: String, wav: ByteArray,
         tunnel: io.ktor.client.HttpClient? = null,
     ): String {
-        val f = com.in40.aichat.kmp.shared.net.ChatFile(
-            "speech.wav", "audio/wav", kotlin.io.encoding.Base64.encode(wav),
-        )
-        return com.in40.aichat.kmp.shared.net.LangflowClient()
-            .run(langflowUrl, apiKey, flowId, "Распознай аудио", "stt", files = listOf(f), tunnel = tunnel)
+        val base = langflowUrl.trimEnd('/')
+        val client = tunnel ?: http
+        val resp = client.post("$base/api/v1/files/upload/$flowId") {
+            header("x-api-key", apiKey)
+            setBody(io.ktor.client.request.forms.MultiPartFormDataContent(
+                io.ktor.client.request.forms.formData {
+                    append("file", wav, HeadersBuilder().apply {
+                        append(io.ktor.http.HttpHeaders.ContentDisposition, "form-data; filename=\"speech.wav\"")
+                        append(io.ktor.http.HttpHeaders.ContentType, "audio/wav")
+                    }.build())
+                },
+            ))
+        }
+        val up = resp.bodyAsText()
+        if (resp.status.value !in 200..299) error("STT upload HTTP ${resp.status.value}: ${up.take(150)}")
+        val filePath = kotlinx.serialization.json.Json.parseToJsonElement(up)
+            .let { (it as kotlinx.serialization.json.JsonObject)["file_path"]?.toString()?.trim('"') }
+            ?: error("STT upload: нет file_path")
+        val tweaks = """{"STTWhisper-rY0al":{"audio_path":"$filePath"}}"""
+        return com.in40.aichat.kmp.shared.net.LangflowClient(http)
+            .run(base, apiKey, flowId, "Распознай аудио", "stt", tweaks = tweaks, tunnel = tunnel)
             .trim()
     }
 

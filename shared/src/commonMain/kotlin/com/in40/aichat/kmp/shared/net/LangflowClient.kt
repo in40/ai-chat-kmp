@@ -26,7 +26,9 @@ class LangflowClient(private val http: HttpClient = OpenAiClient.defaultClient()
 
     suspend fun run(baseUrl: String, apiKey: String, flowId: String, input: String, session: String,
                     files: List<com.in40.aichat.kmp.shared.net.ChatFile> = emptyList(),
-                    tunnel: io.ktor.client.HttpClient? = null): String {
+                    tunnel: io.ktor.client.HttpClient? = null,
+                    tweaks: String = "",
+    ): String {
         val url0 = "${baseUrl.trimEnd('/')}/api/v1/run/$flowId"
         // Бой: SDK туннеля переписывает Authorization, поэтому ключ едет и в query.
         val url = if (apiKey.isNotBlank()) {
@@ -38,6 +40,7 @@ class LangflowClient(private val http: HttpClient = OpenAiClient.defaultClient()
             put("stream", false)
             if (session.isNotBlank()) put("session", session)
             // Офис/PDF: base64-части, флоу распаковывает и парсит на сервере (как в бою).
+            if (tweaks.isNotBlank()) put("tweaks", Json.parseToJsonElement(tweaks))
             if (files.isNotEmpty()) put("files", JsonArray(files.map { f ->
                 buildJsonObject {
                     put("name", f.name)

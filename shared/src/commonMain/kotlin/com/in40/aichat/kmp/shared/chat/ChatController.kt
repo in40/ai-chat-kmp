@@ -257,8 +257,9 @@ class ChatController(
     suspend fun sttTranscribe(wav: ByteArray): String {
         val s = settingsRepo.settings.value
         return if (s.sttUseFlow) SttClient().transcribeFlow(
-            s.langflowUrl, langflowKeyFor(s),
-            com.in40.aichat.kmp.shared.settings.SettingsDefaults.STT_FLOW_ID, wav, mam.tunnelClient(),
+            com.in40.aichat.kmp.shared.settings.SettingsDefaults.STT_FLOW_URL,
+            com.in40.aichat.kmp.shared.settings.SettingsDefaults.STT_FLOW_KEY,
+            com.in40.aichat.kmp.shared.settings.SettingsDefaults.STT_FLOW_ID, wav,
         ) else SttClient().transcribe(s.sttUrl, s.sttKey, wav)
     }
 
