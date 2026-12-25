@@ -117,15 +117,23 @@ class ToolDispatcher(
         val names = extractCompanies(news, n)
         if (names.isEmpty()) return "top_clients: компании в новостях не найдены"
         val out = StringBuilder("[")
+        val warns = mutableListOf<String>()
         for (name in names) {
             val search = epaSearch("""{"query":"${name.replace("\"", "")}"}""")
+            if (search.startsWith("EPA HTTP") || search.startsWith("search_companies: по"))
+                warns += "EPA недоступен для «$name» (${search.take(60)})"
             val slx = Regex("\"slxId\"\\s*:\\s*\"([^\"]+)\"").find(search)?.groupValues?.get(1).orEmpty()
+            if (slx.isEmpty() && !search.startsWith("EPA HTTP")) warns += "Компания «$name» не найдена в EPA"
             val card = if (slx.isNotEmpty()) epaClientInfo("""{"slxId":"$slx"}""") else "\"\""
             if (out.length > 1) out.append(",")
             out.append("{\"company\":").append(jsonStr(name))
                 .append(",\"slxId\":").append(jsonStr(slx))
                 .append(",\"card\":").append(card.ifBlank { "\"\"" })
                 .append(",\"news\":").append(jsonStr(news.take(1500))).append("}")
+        }
+        if (warns.isNotEmpty()) {
+            val w = warns.joinToString(",") { jsonStr(it) }
+            out.append(",{\"warnings\":[").append(w).append("]}")
         }
         out.append("]")
         recordSource(TOOL_TOP_CLIENTS, argumentsJson, "EPA API · поиск компаний TOP-$n")

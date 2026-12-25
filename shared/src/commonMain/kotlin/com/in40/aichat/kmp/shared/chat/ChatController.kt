@@ -250,6 +250,37 @@ class ChatController(
         _messages.update { it + UiMessage(id, Role.ASSISTANT, text) }
     }
 
+    /** Запуск автоматизации в НОВОМ диалоге: видно прогресс, результат — сообщением. */
+    fun runAutomationInChat(planRaw: String, inputs: Map<String, String>, scope: CoroutineScope) {
+        val plan = com.in40.aichat.kmp.shared.automation.AutomationCodec.decode(planRaw) ?: return
+        newDialog()
+        val label = plan.title + (inputs["count"]?.let { " (TOP-$it)" } ?: "")
+        val sid = _dialog.value
+        val uid = chatRepo.insertAndId(sid, Role.USER, label)
+        _messages.update { it + UiMessage(uid, Role.USER, label) }
+        scope.launch {
+            _status.value = "«${plan.title}»: ищем новости и компании…"
+            val s = settingsRepo.settings.value
+            val epa = EpaClient(mam, EpaClient.EpaSettings(baseUrl = s.epaBase, tokenBase = s.epaTokenBase))
+            val dispatcher = ToolDispatcher(McpToolClient(s.mcpUrl, s.mcpKey), epa, s.epaApi, s.epaSearch, s.epaSlx, llmCall = automationLlm())
+            val exec = com.in40.aichat.kmp.shared.automation.AutomationExecutor(
+                toolCall = { name, args -> dispatcher.execute(name, args) },
+                llmCall = automationLlm(),
+                onProgress = { _status.value = it },
+            )
+            val res = exec.run(plan, inputs, mapOf("slx" to s.epaSlx))
+            _status.value = null
+            when (res) {
+                is com.in40.aichat.kmp.shared.automation.AutomationExecutor.Result.Html ->
+                    appendAssistantMessage(res.md + dispatcher.sourcesMd())
+                is com.in40.aichat.kmp.shared.automation.AutomationExecutor.Result.Text ->
+                    appendAssistantMessage(res.text)
+                is com.in40.aichat.kmp.shared.automation.AutomationExecutor.Result.Failed ->
+                    appendAssistantMessage("Сбой «${plan.title}» на шаге ${res.stepId}: ${res.message}")
+            }
+        }
+    }
+
     /** Диспетчер текущего send'а: автоматизация-инструмент добавляет источники в тот же список. */
     private var activeDispatcher: com.in40.aichat.kmp.shared.tools.ToolDispatcher? = null
 

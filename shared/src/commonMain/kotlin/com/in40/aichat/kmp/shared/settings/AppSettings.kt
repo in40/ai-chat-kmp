@@ -121,11 +121,20 @@ object SettingsDefaults {
             executor = "model",
             steps = listOf(
                 com.in40.aichat.kmp.shared.automation.AutoStep.Tool(
-                    "news", "internet_search", mapOf("query" to "{topic}", "count" to "5"),
+                    "pages", "news_digest", mapOf("query" to "{topic}", "count" to "4"),
+                ),
+                com.in40.aichat.kmp.shared.automation.AutoStep.Llm(
+                    "digest",
+                    "Сожми в 5 коротких буллетов по-русски; каждый буллет — факт и ссылка вида " +
+                        "[источник](url); дубли объедини; в конце укажи, какие страницы прочитать " +
+                        "не удалось. Страницы:\n{pages}",
                 ),
                 com.in40.aichat.kmp.shared.automation.AutoStep.Dashboard(
                     "report",
-                    sections = listOf(com.in40.aichat.kmp.shared.automation.AutoSection("Новости", "{news}")),
+                    sections = listOf(
+                        com.in40.aichat.kmp.shared.automation.AutoSection("Дайджест", "{digest}"),
+                        com.in40.aichat.kmp.shared.automation.AutoSection("Источники", "{pages}"),
+                    ),
                 ),
             ),
         ),

@@ -570,7 +570,7 @@ private fun ChatScreen(
                     onAsk = { input = it },
                     onRun = { name, inputs ->
                         chat.automationPlans().firstOrNull { it.first == name }?.let {
-                            chat.runAutomation(it.second, inputs, scope)
+                            chat.runAutomationInChat(it.second, inputs, scope)
                         }
                     },
                     hint = chat.slotInfo.collectAsState().value["slx"]?.let { "Клиент $it — справка" },
