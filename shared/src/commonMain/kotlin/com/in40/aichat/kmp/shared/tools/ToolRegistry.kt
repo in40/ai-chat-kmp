@@ -32,12 +32,20 @@ object ToolRegistry {
         parametersJson = """{"type":"object","properties":{"query":{"type":"string","description":"Название или фрагмент названия компании, например «газпром»"}},"required":["query"]}""",
     )
 
+    private val NEWS_DIGEST = ToolDef(
+        name = ToolDispatcher.TOOL_NEWS_DIGEST,
+        description = "Ищет в интернете И скачивает текст найденных страниц — возвращает " +
+            "ссылку и основной текст каждой страницы. Используй для дайджестов и сводок " +
+            "новостей, когда одних сниппетов поиска не хватает.",
+        parametersJson = """{"type":"object","properties":{"query":{"type":"string","description":"тема дайджеста"},"count":{"type":"integer","description":"сколько страниц прочитать, 1-6"}},"required":["query"]}""",
+    )
+
     /** Наружный режим (без MAM-контейнера): только интернет-инструменты. */
-    val WEB_ONLY: List<ToolDef> = listOf(SEARCH, DATE)
+    val WEB_ONLY: List<ToolDef> = listOf(SEARCH, NEWS_DIGEST, DATE)
 
     /** Набор инструментов по настройкам: поиск опционален, EPA — по боевому критерию: заполненные поля (не факт авторизации MAM). */
     fun forSettings(searchEnabled: Boolean, epaAvailable: Boolean): List<ToolDef> = buildList {
-        if (searchEnabled) add(SEARCH)
+        if (searchEnabled) { add(SEARCH); add(NEWS_DIGEST) }
         add(DATE)
         if (epaAvailable) { add(EPA_CLIENT); add(EPA_SEARCH) }
     }

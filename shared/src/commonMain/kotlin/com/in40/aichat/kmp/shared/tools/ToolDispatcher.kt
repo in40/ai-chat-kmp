@@ -2,6 +2,9 @@ package com.in40.aichat.kmp.shared.tools
 
 import com.in40.aichat.kmp.shared.epa.EpaClient
 import com.in40.aichat.kmp.shared.settings.SettingsDefaults
+import io.ktor.client.request.get
+import io.ktor.client.request.header
+import io.ktor.client.statement.bodyAsText
 import io.ktor.http.encodeURLParameter
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -37,6 +40,7 @@ class ToolDispatcher(
             TOOL_EPA_CLIENT -> epaClientInfo(argumentsJson)
             TOOL_EPA_SEARCH -> epaSearch(argumentsJson)
             TOOL_DATE -> com.in40.aichat.kmp.shared.net.nowLine() // боевой DateTool — локально, не MCP
+            TOOL_NEWS_DIGEST -> newsDigest(argumentsJson)
             else -> mcp.execute(name, argumentsJson)
         }
         recordSource(name, argumentsJson, out)
@@ -65,6 +69,40 @@ class ToolDispatcher(
 
     fun sourcesMd(): String =
         if (sources.isEmpty()) "" else "\n\n[[ИСТОЧНИКИ]]\n" + sources.joinToString("\n") { "- $it" }
+
+    private val http by lazy { com.in40.aichat.kmp.shared.net.OpenAiClient.defaultClient() }
+    private val digestUrlRe = Regex("""https?://[^\s"'<>)\]]+""")
+
+    /**
+     * Дайджест-сырьё: поиск + текст самих найденных страниц (readability-лайт:
+     * режем служебные теги, берём первые ~2500 симв.). Нечитаемые страницы
+     * помечаются, а не валят весь шаг.
+     */
+    private suspend fun newsDigest(argumentsJson: String): String {
+        val q = arg(argumentsJson, "query") ?: return "news_digest: не указан query"
+        val count = arg(argumentsJson, "count")?.toIntOrNull()?.coerceIn(1, 6) ?: 4
+        val search = mcp.search(q, count + 2)
+        val urls = digestUrlRe.findAll(search).map { it.value }
+            .filter { !it.contains("google.") && !it.contains("yandex.") }.distinct().take(count).toList()
+        if (urls.isEmpty()) return "news_digest: по запросу «$q» ничего не найдено"
+        val parts = urls.map { url ->
+            val text = runCatching { fetchText(url) }.getOrNull().orEmpty()
+            "## $url\n" + if (text.isBlank()) "(страницу не удалось прочитать)" else text
+        }
+        return parts.joinToString("\n\n")
+    }
+
+    private suspend fun fetchText(url: String): String {
+        val html = http.get(url) { header("User-Agent", "Mozilla/5.0 (X11; Linux x86_64)") }.bodyAsText()
+        return html
+            .replace(Regex("(?is)<(script|style|noscript|svg|nav|header|footer|form)[^>]*>.*?</\\1>"), " ")
+            .replace(Regex("(?is)<(br|/p|/div|/li|/h[1-6])[^>]*>"), "\n")
+            .replace(Regex("(?s)<[^>]+>"), " ")
+            .replace("&nbsp;", " ").replace("&quot;", "\"").replace("&amp;", "&")
+            .replace("&lt;", "<").replace("&gt;", ">")
+            .replace(Regex("[ \t]+"), " ").replace(Regex("\n{2,}"), "\n")
+            .trim().take(2500)
+    }
 
     private suspend fun epaClientInfo(argumentsJson: String): String {
         val slx = arg(argumentsJson, "slxId") ?: defaultSlx
@@ -108,5 +146,6 @@ class ToolDispatcher(
         const val TOOL_DATE = "get_current_datetime"
         const val TOOL_EPA_CLIENT = "get_client_data"
         const val TOOL_EPA_SEARCH = "search_companies"
+        const val TOOL_NEWS_DIGEST = "news_digest"
     }
 }

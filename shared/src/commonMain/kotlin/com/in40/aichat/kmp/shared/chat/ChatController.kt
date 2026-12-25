@@ -432,6 +432,7 @@ class ChatController(
 - search_companies(аргумент query) — поиск компаний по названию, ответ JSON со slxId внутри;
 - get_client_data(аргумент slxId) — карточка клиента ИФТ;
 - internet_search(аргументы query, count) — поиск в интернете;
+- news_digest(аргументы query, count) — поиск + текст найденных страниц (для дайджестов);
 - get_current_datetime() — текущие дата и время.
 Ответь СТРОГО одним JSON без пояснений по схеме:
 {"title":"название","executor":"flow|model|active","params":[{"name":"latynica","label":"подпись","default":""}],
