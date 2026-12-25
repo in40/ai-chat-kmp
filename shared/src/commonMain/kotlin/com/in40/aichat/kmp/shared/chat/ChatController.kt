@@ -258,7 +258,8 @@ class ChatController(
         val sid = _dialog.value
         val uid = chatRepo.insertAndId(sid, Role.USER, label)
         _messages.update { it + UiMessage(uid, Role.USER, label) }
-        scope.launch {
+        job = scope.launch {
+            _streaming.value = true
             _status.value = "«${plan.title}»: ищем новости и компании…"
             automationExecFlow = plan.executor
             val s = settingsRepo.settings.value
@@ -271,6 +272,7 @@ class ChatController(
             )
             val res = exec.run(plan, inputs, mapOf("slx" to s.epaSlx))
             _status.value = null
+            _streaming.value = false
             when (res) {
                 is com.in40.aichat.kmp.shared.automation.AutomationExecutor.Result.Html ->
                     appendAssistantMessage(res.md + dispatcher.sourcesMd())

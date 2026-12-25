@@ -254,7 +254,8 @@ object DashboardHtml {
                 is JsonObject -> el.forEach { (k, v) ->
                     append("- **").append(k).append("**: ").append(cut(plain(v))).append("\n")
                 }
-                else -> append(cut(raw)).append("\n")
+                // Markdown-сводка модели (заголовки/жирный) — целиком; cut режет только сырые дампы.
+                else -> append(if (raw.contains("###") || raw.contains("**")) raw else cut(raw)).append("\n")
             }
         }
         if (summary.isNotBlank()) append("\n## Вывод\n").append(summary).append("\n")
