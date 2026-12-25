@@ -260,6 +260,7 @@ class ChatController(
         _messages.update { it + UiMessage(uid, Role.USER, label) }
         scope.launch {
             _status.value = "«${plan.title}»: ищем новости и компании…"
+            automationExecFlow = plan.executor
             val s = settingsRepo.settings.value
             val epa = EpaClient(mam, EpaClient.EpaSettings(baseUrl = s.epaBase, tokenBase = s.epaTokenBase))
             val dispatcher = ToolDispatcher(McpToolClient(s.mcpUrl, s.mcpKey), epa, s.epaApi, s.epaSearch, s.epaSlx, llmCall = automationLlm())
