@@ -148,6 +148,8 @@ object MarkdownSanitizer {
 
     /** «###Текст» без пробела — не заголовок по CommonMark; модели так пишут. Чиним молча. */
     private val headingRe = Regex("^(#{1,6})(?=\\S)")
+    // «текст ### Заголовок» посреди строки — заголовок только с начала строки.
+    private val inlineHeadingRe = Regex("([^\\s#`])\\s+(#{1,6}\\s+\\S)")
     internal fun normalizeHeadings(text: String): String {
         if (!text.contains('#')) return text
         var fence: String? = null
@@ -159,7 +161,8 @@ object MarkdownSanitizer {
             if (fence == null && marker != null && marker.length >= 3) fence = marker
             else if (fence != null && marker != null && marker.length >= fence.length && marker[0] == fence[0]) fence = null
             if (fence == null) {
-                val fixed = headingRe.replace(ln.text, "$1 ")
+                var fixed = headingRe.replace(ln.text, "$1 ")
+                fixed = inlineHeadingRe.replace(fixed, "$1\n\n$2")
                 if (fixed != ln.text) {
                     if (sb == null) sb = StringBuilder()
                     sb.append(text, lastEnd, ln.start).append(fixed)
