@@ -163,6 +163,9 @@ object MarkdownSanitizer {
             if (fence == null) {
                 var fixed = headingRe.replace(ln.text, "$1 ")
                 fixed = inlineHeadingRe.replace(fixed, "$1\n\n$2")
+                // заголовок вплотную к абзацу — Markwon не даёт отступа сверху; просим пустую строку.
+                if (fixed.startsWith("#") && ln.start > 0 &&
+                    !text.substring(0, ln.start).endsWith("\n\n")) fixed = "\n" + fixed
                 if (fixed != ln.text) {
                     if (sb == null) sb = StringBuilder()
                     sb.append(text, lastEnd, ln.start).append(fixed)
