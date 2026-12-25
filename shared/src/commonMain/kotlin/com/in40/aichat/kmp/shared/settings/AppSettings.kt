@@ -26,6 +26,8 @@ data class AppSettings(
     val extractionNoThinking: Boolean = false,
     /** Результат автоматизации — сообщением в диалог, а не отдельным окном. */
     val autoInChat: Boolean = false,
+    /** Живой markdown во время стрима: готовые блоки рендерятся, хвост — сырым. */
+    val streamLiveMarkdown: Boolean = true,
     /** Потолок голосовой записи в секундах (лимит STT-эндпоинта). */
     val voiceMaxSeconds: Int = 60,
     /** Кнопка отправки по умолчанию: false — синяя (ИФТ-флоу), true — зелёная (модель). */
@@ -208,6 +210,7 @@ class SettingsRepository(private val store: SettingsStore) {
             "settings.extractionTimeoutSec" to settings.extractionTimeoutSec.toString(),
             "settings.extractionNoThinking" to b(settings.extractionNoThinking),
             "settings.autoInChat" to b(settings.autoInChat),
+            "settings.streamLiveMarkdown" to b(settings.streamLiveMarkdown),
             "settings.voiceMaxSeconds" to settings.voiceMaxSeconds.toString(),
             "settings.defaultSendToModel" to b(settings.defaultSendToModel),
             "settings.ttsVoice" to settings.ttsVoice,
@@ -281,6 +284,7 @@ class SettingsRepository(private val store: SettingsStore) {
             extractionTimeoutSec = i("settings.extractionTimeoutSec", 120),
             extractionNoThinking = bl("settings.extractionNoThinking", false),
             autoInChat = bl("settings.autoInChat", false),
+            streamLiveMarkdown = bl("settings.streamLiveMarkdown", true),
             voiceMaxSeconds = i("settings.voiceMaxSeconds", 60),
             defaultSendToModel = bl("settings.defaultSendToModel", false),
             ttsVoice = s("settings.ttsVoice", "irina"),

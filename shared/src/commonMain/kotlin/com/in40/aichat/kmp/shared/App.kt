@@ -589,6 +589,7 @@ private fun ChatScreen(
                                 onEdit = { chat.editResendText(msg)?.let { input = it } },
                                 onDelete = { chat.deleteMessage(msg) },
                                 onRetry = { chat.retryFrom(msg, scope) },
+                                liveMd = settingsRepo.settings.value.streamLiveMarkdown,
                                 onFork = { chat.forkFrom(msg); dialogTick++ },
                             )
                         }
@@ -599,6 +600,7 @@ private fun ChatScreen(
                                     ttsAvailable = false, speaking = false,
                                     onToggleSpeak = {}, onRate = {},
                                     streaming = true,
+                                    liveMd = settingsRepo.settings.value.streamLiveMarkdown,
                                 )
                             }
                         }
@@ -919,6 +921,7 @@ private fun MessageRow(
     onRetry: () -> Unit = {},
     onFork: () -> Unit = {},
     streaming: Boolean = false,
+    liveMd: Boolean = false,
 ) {
     val isUser = message.role == Role.USER
     val clipboard = LocalClipboardManager.current
@@ -970,10 +973,23 @@ private fun MessageRow(
                 }
                 if (isUser) Text(message.content, style = MaterialTheme.typography.bodyLarge)
                 else if (streaming) {
-                    // Бой: во время стрима — сырой текст. Markwon через вложенный
-                    // TextView на каждый чанк дёргается/гасит таблицы; полный
-                    // рендер прогоняется один раз по окончании ответа.
-                    Text(message.content, style = MaterialTheme.typography.bodyLarge)
+                    if (liveMd) {
+                        // Живой рендер как у ChatGPT: завершённые блоки — markdown
+                        // (кэш сегментов, перерисовывается только хвост), печатающийся
+                        // хвостовой блок — сырым текстом до закрытия.
+                        val done = com.in40.aichat.kmp.shared.ui.markdown.MarkdownSegmenter
+                            .completedPrefix(message.content)
+                        if (done.isNotBlank()) MarkdownView(
+                            markdown = done,
+                            textColor = MaterialTheme.colorScheme.onSurface,
+                            onCopy = { clipboard.setText(AnnotatedString(it)) },
+                        )
+                        val tail = message.content.substring(done.length)
+                        if (tail.isNotEmpty()) Text(tail, style = MaterialTheme.typography.bodyLarge)
+                    } else {
+                        // Бой: во время стрима — сырой текст, полный рендер по окончании.
+                        Text(message.content, style = MaterialTheme.typography.bodyLarge)
+                    }
                 }
                 else {
                     // Блок источников (EPA/инструменты/интернет) — сворачиваемым катом после ответа.
@@ -1426,6 +1442,7 @@ private fun SettingsScreen(
             switchRow("«определи из контекста»", saved.contextFallback) { v -> upd { it.copy(contextFallback = v) } }
             switchRow("Экстракция без reasoning", saved.extractionNoThinking) { v -> upd { it.copy(extractionNoThinking = v) } }
             switchRow("Результат автоматизаций — в диалог", saved.autoInChat) { v -> upd { it.copy(autoInChat = v) } }
+            switchRow("Живой markdown при стриминге", saved.streamLiveMarkdown) { v -> upd { it.copy(streamLiveMarkdown = v) } }
             pick("Уточнять чем:", listOf(
                 (if (saved.extractionTarget == 0) "Модель ✓" else "Модель") to { upd { it.copy(extractionTarget = 0) } },
                 (if (saved.extractionTarget == 1) "ИФТ ✓" else "ИФТ") to { upd { it.copy(extractionTarget = 1) } },

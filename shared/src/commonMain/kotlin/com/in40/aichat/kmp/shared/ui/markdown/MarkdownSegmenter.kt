@@ -19,6 +19,12 @@ object MarkdownSegmenter {
 
     fun split(text: String): List<MdSegment> = splitRanged(text).map { it.segment }
 
+    /** Всё, кроме последнего (ещё печатающегося) сегмента — для живого рендера при стриминге. */
+    fun completedPrefix(text: String): String {
+        val segs = splitRanged(text)
+        return if (segs.size <= 1) "" else text.substring(0, segs.last().start)
+    }
+
     fun splitRanged(text: String): List<RangedSegment> {
         val out = ArrayList<RangedSegment>(4)
         if (text.isEmpty()) return out
