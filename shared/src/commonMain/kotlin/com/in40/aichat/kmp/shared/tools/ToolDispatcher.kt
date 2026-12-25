@@ -74,6 +74,12 @@ class ToolDispatcher(
         if (sources.isEmpty()) "" else "\n\n[[ИСТОЧНИКИ]]\n" + sources.joinToString("\n") { "- $it" }
 
     private val http by lazy { com.in40.aichat.kmp.shared.net.OpenAiClient.defaultClient() }
+    private val NEWS_HOSTS = listOf(
+        "rbc.ru", "ria.ru", "tass.ru", "vedomosti.ru", "kommersant.ru", "interfax.ru",
+        "iz.ru", "gazeta.ru", "1prime.ru", "banki.ru", "forbes.ru", "ved", "expert.ru",
+        "aif.ru", "mk.ru", "lenta.ru", "rspp.ru", "government.ru",
+    ) + listOf()
+
     private val digestUrlRe = Regex("""https?://[^\s"'<>)\]]+""")
 
     /**
@@ -130,12 +136,15 @@ class ToolDispatcher(
         for (name in candidates) {
             if (kept >= n) break
             val clean = name.replace(Regex("^(ПАО|ОАО|АО|ПАО)\\s*"), "").trim().trim('«', '»')
-            // персональный новостной контекст компании, а не общий фид агрегатора
-            val cnews = runCatching { digestText("\"$clean\" новости", 2) }.getOrNull().orEmpty()
-            if (kept < n && !cnews.contains(clean, ignoreCase = true)) {
-                warns += "«$name»: свежих упоминаний в новостях нет — не включена"
+            // Персональный контекст: сниппеты поисковой выдачи, но только деловые/новостные
+            // домены — иначе топ выигрывают корпоративные сайты с рекламой (ЭвоКарго-кейс).
+            val raw = runCatching { mcp.search("\"$clean\" новости", 6) }.getOrNull().orEmpty()
+            val media = raw.lines().filter { l -> NEWS_HOSTS.any { h -> l.contains(h) } }
+            if (media.none { it.contains(clean, ignoreCase = true) }) {
+                warns += "«$name»: упоминаний в новостных СМИ нет — не включена"
                 continue
             }
+            val cnews = media.joinToString("\n").take(2000)
             val search = runCatching { epaSearch("""{"query":"${clean.replace("\"", "")}"}""") }
                 .getOrElse { ew -> "EPA недоступен: ${ew.message?.take(60)}" }
             if (search.startsWith("EPA HTTP") || search.startsWith("search_companies: по"))
