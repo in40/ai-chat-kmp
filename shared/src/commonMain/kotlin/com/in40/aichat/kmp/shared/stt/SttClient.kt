@@ -22,6 +22,17 @@ import kotlinx.serialization.json.jsonObject
  */
 class SttClient(private val http: HttpClient = OpenAiClient.defaultClient()) {
 
+    /** Распознавание через Langflow-flow (аудио файлом в теле run-API). */
+    @OptIn(kotlin.io.encoding.ExperimentalEncodingApi::class)
+    suspend fun transcribeFlow(langflowUrl: String, apiKey: String, flowId: String, wav: ByteArray): String {
+        val f = com.in40.aichat.kmp.shared.net.ChatFile(
+            "speech.wav", "audio/wav", kotlin.io.encoding.Base64.encode(wav),
+        )
+        return com.in40.aichat.kmp.shared.net.LangflowClient()
+            .run(langflowUrl, apiKey, flowId, "Распознай аудио", "stt", files = listOf(f))
+            .trim()
+    }
+
     suspend fun transcribe(sttUrl: String, apiKey: String, wav: ByteArray): String {
         val url = sttUrl.trimEnd('/') + "/v1/audio/transcriptions"
         var attempt = 0

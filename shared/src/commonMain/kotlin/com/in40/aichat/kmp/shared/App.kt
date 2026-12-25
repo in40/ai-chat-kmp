@@ -359,7 +359,13 @@ private fun ChatScreen(
                     transcribing = true
                     runCatching {
                         val s = settingsRepo.settings.value
-                        withContext(Dispatchers.IO) { sttClient.transcribe(s.sttUrl, s.sttKey, wav) }
+                        withContext(Dispatchers.IO) {
+                            if (s.sttUseFlow) sttClient.transcribeFlow(
+                                com.in40.aichat.kmp.shared.settings.SettingsDefaults.STT_FLOW_URL,
+                                com.in40.aichat.kmp.shared.settings.SettingsDefaults.LANGFLOW_KEY_BENCH,
+                                com.in40.aichat.kmp.shared.settings.SettingsDefaults.STT_FLOW_ID, wav,
+                            ) else sttClient.transcribe(s.sttUrl, s.sttKey, wav)
+                        }
                     }.onSuccess { text ->
                         if (text.isNotBlank()) {
                             if (settingsRepo.settings.value.sttAutoSend && !streaming) {
@@ -1326,6 +1332,7 @@ private fun SettingsScreen(
             switchRow("Интернет-поиск (MCP)", saved.searchEnabled) { v -> upd { it.copy(searchEnabled = v) } }
 
             Text("Речь", style = MaterialTheme.typography.titleSmall)
+            switchRow("STT через flow (langflow2)", saved.sttUseFlow) { v -> upd { it.copy(sttUseFlow = v) } }
             pick("Голос:", listOf(
                 (if (saved.ttsVoice == "irina") "Ирина ✓" else "Ирина") to { upd { it.copy(ttsVoice = "irina") } },
                 (if (saved.ttsVoice == "dmitri") "Дмитрий ✓" else "Дмитрий") to { upd { it.copy(ttsVoice = "dmitri") } },

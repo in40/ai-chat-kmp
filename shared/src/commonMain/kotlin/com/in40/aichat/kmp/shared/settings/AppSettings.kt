@@ -28,6 +28,8 @@ data class AppSettings(
     val autoInChat: Boolean = false,
     /** Живой markdown во время стрима: готовые блоки рендерятся, хвост — сырым. */
     val streamLiveMarkdown: Boolean = true,
+    /** STT через Langflow-flow на langflow2 вместо прямого whisper-эндпоинта. */
+    val sttUseFlow: Boolean = false,
     /** Потолок голосовой записи в секундах (лимит STT-эндпоинта). */
     val voiceMaxSeconds: Int = 60,
     /** Кнопка отправки по умолчанию: false — синяя (ИФТ-флоу), true — зелёная (модель). */
@@ -79,6 +81,8 @@ object SettingsDefaults {
     const val API_KEY = "sk-22c7d786a8c5f6cdd6e0ef3b88cdb9d1d7f435ba31726dff"
     const val MODEL = "qwen3.5-27b-q8-mtp-vision"
     const val STT_URL = "https://langflow2.sorokinonline.com/stt"
+    const val STT_FLOW_URL = "https://langflow2.sorokinonline.com"
+    const val STT_FLOW_ID = "8cd037f7-55c9-4531-9e68-ebba146e587f"
     const val STT_KEY = "sk-q1y_ww4OUICwc-laBKuTbwlTUJuYrxgw888qgclAr08"
     const val MCP_URL = "https://chat.sorokinonline.com/mcp/"
     const val MCP_KEY = "sk-live-a1b2c3d4e5f6"
@@ -211,6 +215,7 @@ class SettingsRepository(private val store: SettingsStore) {
             "settings.extractionNoThinking" to b(settings.extractionNoThinking),
             "settings.autoInChat" to b(settings.autoInChat),
             "settings.streamLiveMarkdown" to b(settings.streamLiveMarkdown),
+            "settings.sttUseFlow" to b(settings.sttUseFlow),
             "settings.voiceMaxSeconds" to settings.voiceMaxSeconds.toString(),
             "settings.defaultSendToModel" to b(settings.defaultSendToModel),
             "settings.ttsVoice" to settings.ttsVoice,
@@ -285,6 +290,7 @@ class SettingsRepository(private val store: SettingsStore) {
             extractionNoThinking = bl("settings.extractionNoThinking", false),
             autoInChat = bl("settings.autoInChat", false),
             streamLiveMarkdown = bl("settings.streamLiveMarkdown", true),
+            sttUseFlow = bl("settings.sttUseFlow", false),
             voiceMaxSeconds = i("settings.voiceMaxSeconds", 60),
             defaultSendToModel = bl("settings.defaultSendToModel", false),
             ttsVoice = s("settings.ttsVoice", "irina"),
