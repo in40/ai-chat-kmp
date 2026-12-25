@@ -252,6 +252,15 @@ class ChatController(
     /** Диспетчер текущего send'а: автоматизация-инструмент добавляет источники в тот же список. */
     private var activeDispatcher: com.in40.aichat.kmp.shared.tools.ToolDispatcher? = null
 
+    /** Распознать wav: прямым эндпоинтом или ИФТ Langflow-flow (переключатель в настройках). */
+    suspend fun sttTranscribe(wav: ByteArray): String {
+        val s = settingsRepo.settings.value
+        return if (s.sttUseFlow) SttClient().transcribeFlow(
+            s.langflowUrl, langflowKeyFor(s),
+            com.in40.aichat.kmp.shared.settings.SettingsDefaults.STT_FLOW_ID, wav, mam.tunnelClient(),
+        ) else SttClient().transcribe(s.sttUrl, s.sttKey, wav)
+    }
+
     fun automationPlanOf(raw: String): com.in40.aichat.kmp.shared.automation.AutomationPlan? =
         com.in40.aichat.kmp.shared.automation.AutomationCodec.decode(raw)
 

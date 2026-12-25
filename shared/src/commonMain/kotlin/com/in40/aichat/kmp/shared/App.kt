@@ -359,13 +359,7 @@ private fun ChatScreen(
                     transcribing = true
                     runCatching {
                         val s = settingsRepo.settings.value
-                        withContext(Dispatchers.IO) {
-                            if (s.sttUseFlow) sttClient.transcribeFlow(
-                                com.in40.aichat.kmp.shared.settings.SettingsDefaults.STT_FLOW_URL,
-                                com.in40.aichat.kmp.shared.settings.SettingsDefaults.LANGFLOW_KEY_BENCH,
-                                com.in40.aichat.kmp.shared.settings.SettingsDefaults.STT_FLOW_ID, wav,
-                            ) else sttClient.transcribe(s.sttUrl, s.sttKey, wav)
-                        }
+                        withContext(Dispatchers.IO) { chat.sttTranscribe(wav) }
                     }.onSuccess { text ->
                         if (text.isNotBlank()) {
                             if (settingsRepo.settings.value.sttAutoSend && !streaming) {
