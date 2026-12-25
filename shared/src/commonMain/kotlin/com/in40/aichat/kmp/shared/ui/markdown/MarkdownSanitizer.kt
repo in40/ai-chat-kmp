@@ -126,7 +126,7 @@ object MarkdownSanitizer {
 
     fun finalize(text: String): String {
         if (text.isEmpty()) return text
-        val t = dropIncompleteSurrogateTail(text)
+        val t = dropIncompleteSurrogateTail(normalizeHeadings(text))
         val lines = lineIndex(t)
         var fence: String? = null
         for (ln in lines) {
@@ -144,6 +144,30 @@ object MarkdownSanitizer {
             if (fragment != null) return trimTrailing(t.substring(0, last.start + fragment))
         }
         return if (fence == null) t else t + if (t.endsWith("\n")) "" else "\n"
+    }
+
+    /** «###Текст» без пробела — не заголовок по CommonMark; модели так пишут. Чиним молча. */
+    private val headingRe = Regex("^(#{1,6})(?=\\S)")
+    internal fun normalizeHeadings(text: String): String {
+        if (!text.contains('#')) return text
+        var fence: String? = null
+        var lastEnd = 0
+        var sb: StringBuilder? = null
+        for (ln in lineIndex(text)) {
+            val trimmed = ln.text.trim()
+            val marker = fenceMarker(trimmed)
+            if (fence == null && marker != null && marker.length >= 3) fence = marker
+            else if (fence != null && marker != null && marker.length >= fence.length && marker[0] == fence[0]) fence = null
+            if (fence == null) {
+                val fixed = headingRe.replace(ln.text, "$1 ")
+                if (fixed != ln.text) {
+                    if (sb == null) sb = StringBuilder()
+                    sb.append(text, lastEnd, ln.start).append(fixed)
+                    lastEnd = ln.start + ln.text.length
+                }
+            }
+        }
+        return sb?.append(text, lastEnd, text.length)?.toString() ?: text
     }
 
     // --- line helpers -------------------------------------------------------
