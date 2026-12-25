@@ -113,18 +113,23 @@ class ToolDispatcher(
      */
     private suspend fun topClients(argumentsJson: String): String {
         val n = arg(argumentsJson, "count")?.toIntOrNull()?.coerceIn(1, 10) ?: 5
-        val news = mcp.search("новости компаний России за последние 24 часа", 10)
+        val warns0 = mutableListOf<String>()
+        val news = runCatching { mcp.search("новости компаний России за последние 24 часа", 10) }
+            .getOrElse { ew -> warns0 += "Поиск новостей недоступен: ${ew.message?.take(60)}"; "" }
+        if (news.isBlank()) return "[{\"warnings\":" + jsonStr(warns0.joinToString("; ")) + "}]"
         val names = extractCompanies(news, n)
         if (names.isEmpty()) return "top_clients: компании в новостях не найдены"
         val out = StringBuilder("[")
-        val warns = mutableListOf<String>()
+        val warns = warns0
         for (name in names) {
-            val search = epaSearch("""{"query":"${name.replace("\"", "")}"}""")
+            val search = runCatching { epaSearch("""{"query":"${name.replace("\"", "")}"}""") }
+                .getOrElse { ew -> "EPA недоступен: ${ew.message?.take(60)}" }
             if (search.startsWith("EPA HTTP") || search.startsWith("search_companies: по"))
                 warns += "EPA недоступен для «$name» (${search.take(60)})"
             val slx = Regex("\"slxId\"\\s*:\\s*\"([^\"]+)\"").find(search)?.groupValues?.get(1).orEmpty()
             if (slx.isEmpty() && !search.startsWith("EPA HTTP")) warns += "Компания «$name» не найдена в EPA"
-            val card = if (slx.isNotEmpty()) epaClientInfo("""{"slxId":"$slx"}""") else "\"\""
+            val card = if (slx.isNotEmpty()) runCatching { epaClientInfo("""{"slxId":"$slx"}""") }
+                .getOrElse { ew -> warns += "Карточка «$name» недоступна: ${ew.message?.take(60)}"; "\"\"" } else "\"\""
             if (out.length > 1) out.append(",")
             out.append("{\"company\":").append(jsonStr(name))
                 .append(",\"slxId\":").append(jsonStr(slx))
@@ -147,7 +152,7 @@ class ToolDispatcher(
     private suspend fun extractCompanies(news: String, n: Int): List<String> {
         val prompt = "Из текста новостей выбери $n компаний-брендов с наибольшим числом упоминаний. " +
             "Верни ТОЛЬКО JSON-массив названий без кавычек в элементах. Текст:\n" + news.take(4000)
-        val llm = llmCall?.invoke("Ты извлекаешь названия компаний. Отвечай только JSON-массивом.", prompt)
+        val llm = runCatching { llmCall?.invoke("Ты извлекаешь названия компаний. Отвечай только JSON-массивом.", prompt) }.getOrNull()
         val fromLlm = llm?.let { raw ->
             runCatching {
                 val arr = kotlinx.serialization.json.Json.parseToJsonElement(
