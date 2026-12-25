@@ -482,16 +482,16 @@ class ChatController(
 Последний шаг — dashboard. Подстановки: {param}, {shag}, {shag.klyuch}."""
         return runCatching {
             val sb = StringBuilder()
-            client.streamChat(
-                ChatRequest(
-                    s.baseUrl, s.apiKey, s.model,
-                    listOf(
-                        ChatMessage(Role.SYSTEM, "Ты — составитель планов автоматизации. Отвечай только валидным JSON."),
-                        ChatMessage(Role.USER, meta),
-                    ),
-                    maxTokens = s.maxTokens,
+            val req = ChatRequest(
+                s.baseUrl, s.apiKey, s.model,
+                listOf(
+                    ChatMessage(Role.SYSTEM, "Ты — составитель планов автоматизации. Отвечай только валидным JSON."),
+                    ChatMessage(Role.USER, meta),
                 ),
-            ).collect { ev -> if (ev is ChatEvent.Content) sb.append(ev.text) }
+                maxTokens = s.maxTokens,
+            )
+            client.streamChatFallback(req, backupReq(s, req))
+                .collect { ev -> if (ev is ChatEvent.Content) sb.append(ev.text) }
             val raw = sb.toString().trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
             com.in40.aichat.kmp.shared.automation.AutomationCodec.decode(raw)?.let {
                 com.in40.aichat.kmp.shared.automation.AutomationCodec.encode(it)

@@ -44,7 +44,14 @@ class McpToolClient(
         else -> error("Неизвестный инструмент: $name")
     }
 
-    suspend fun search(query: String, count: Int): String {
+    suspend fun search(query: String, count: Int): String =
+        runCatching { searchOnce(query, count) }
+            .recoverCatching { e ->
+                com.in40.aichat.kmp.shared.util.AppLog.add("MCP search сбой: ${e.message} — ретрай")
+                kotlinx.coroutines.delay(1500); searchOnce(query, count)
+            }.getOrThrow()
+
+    private suspend fun searchOnce(query: String, count: Int): String {
         val body = buildJsonObject {
             put("jsonrpc", "2.0")
             put("id", Random.nextInt(1_000_000))

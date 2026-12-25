@@ -84,7 +84,8 @@ class ToolDispatcher(
     private suspend fun newsDigest(argumentsJson: String): String {
         val q = arg(argumentsJson, "query") ?: return "news_digest: не указан query"
         val count = arg(argumentsJson, "count")?.toIntOrNull()?.coerceIn(1, 6) ?: 4
-        val search = mcp.search(q, count + 2)
+        val search = runCatching { mcp.search(q, count + 2) }
+            .getOrElse { return "news_digest: поиск недоступен: ${it.message?.take(80)}" }
         val urls = digestUrlRe.findAll(search).map { it.value }
             .filter { !it.contains("google.") && !it.contains("yandex.") }.distinct().take(count).toList()
         if (urls.isEmpty()) return "news_digest: по запросу «$q» ничего не найдено"
