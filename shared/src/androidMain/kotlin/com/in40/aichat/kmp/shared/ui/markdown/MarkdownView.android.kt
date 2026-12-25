@@ -38,6 +38,8 @@ private class MarkwonRenderer(context: Context) {
         if (lastRendered[textView] == markdown) return
         lastRendered[textView] = markdown
         markwon.setMarkdown(textView, markdown)
+        // Без movementMethod ссылки (и linkify) только синие, но не кликаются.
+        textView.movementMethod = android.text.method.LinkMovementMethod.getInstance()
     }
 }
 
