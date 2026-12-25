@@ -105,6 +105,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.Public
 import com.in40.aichat.kmp.shared.chat.Attachment
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
@@ -562,7 +564,16 @@ private fun ChatScreen(
         ) { inner ->
             Box(Modifier.fillMaxSize().padding(inner)) {
                 if (messages.isEmpty() && streamingText.isEmpty()) {
-                    EmptyState(orbSpeed = settings.orbSpeed, onSuggestion = { chat.send(it, scope, msgTarget) })
+                    EmptyState(
+                    orbSpeed = settings.orbSpeed,
+                    onAsk = { input = it },
+                    onRun = { name ->
+                        chat.automationPlans().firstOrNull { it.first == name }?.let {
+                            chat.runAutomation(it.second, emptyMap(), scope)
+                        }
+                    },
+                    hint = chat.slotInfo.collectAsState().value["slx"]?.let { "Клиент $it — справка" },
+                )
                 } else {
                     LazyColumn(
                         modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
@@ -862,7 +873,12 @@ private fun ChatScreen(
 /** Пустой экран: боевой — только кольца VTB-синим + подсказки (FlowRow). */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun EmptyState(orbSpeed: Float, onSuggestion: (String) -> Unit) {
+private fun EmptyState(
+    orbSpeed: Float,
+    onAsk: (String) -> Unit,
+    onRun: (String) -> Unit,
+    hint: String?,
+) {
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
         verticalArrangement = Arrangement.Center,
@@ -874,35 +890,58 @@ private fun EmptyState(orbSpeed: Float, onSuggestion: (String) -> Unit) {
             modifier = Modifier.size(150.dp),
         )
         Text(
-            "Спросите что-нибудь",
+            "С чего начнём?",
             style = MaterialTheme.typography.headlineSmall,
             modifier = Modifier.padding(top = 20.dp),
             textAlign = TextAlign.Center,
         )
-        Text(
-            "Ответы приходят потоком и сразу оформляются в Markdown: заголовки, списки " +
-                "и таблицы читаются с первого взгляда.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(top = 8.dp),
-        )
-        FlowRow(
-            modifier = Modifier.fillMaxWidth().padding(top = 24.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+        // Карточки возможностей (паттерн Claude): конкретные задачи, а не абстрактные примеры.
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(top = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            listOf(
-                "Напиши деловое письмо клиенту",
-                "Резюмируй протокол встречи",
-                "Объясни, что такое фишинг и его виды",
-                "Составь таблицу сравнения продуктов",
-            ).forEach { suggestion ->
-                AssistChip(
-                    onClick = { onSuggestion(suggestion) },
-                    label = { Text(suggestion) },
-                )
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                CapabilityCard(Modifier.weight(1f), Icons.Filled.Description, "Справка по клиенту",
+                    "карточка ИФТ + новости, slx из настроек") { onRun("Справка по клиенту") }
+                CapabilityCard(Modifier.weight(1f), Icons.Filled.Public, "Новости из интернета",
+                    "свежие заголовки со ссылками") { onRun("Новости из интернета") }
             }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                CapabilityCard(Modifier.weight(1f), Icons.Filled.Email, "Письмо клиенту",
+                    "деловой ответ по пунктам") { onAsk("Напиши деловое письмо клиенту. Ключевые пункты: ") }
+                CapabilityCard(Modifier.weight(1f), Icons.Filled.Search, "Разобраться",
+                    "термины, регуляторика, сравнения") { onAsk("Объясни простым языком и таблицей: ") }
+            }
+        }
+        hint?.let {
+            TextButton(onClick = { onRun("Справка по клиенту") }, modifier = Modifier.padding(top = 6.dp)) {
+                Text("▶ $it", style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.primary)
+            }
+        }
+    }
+}
+
+@Composable
+private fun CapabilityCard(
+    modifier: Modifier,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        shape = MaterialTheme.shapes.large,
+        tonalElevation = 2.dp,
+        modifier = modifier.height(96.dp),
+    ) {
+        Column(Modifier.padding(12.dp)) {
+            Icon(icon, null, modifier = Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.height(8.dp))
+            Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1)
+            Text(subtitle, style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
         }
     }
 }
