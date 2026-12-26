@@ -27,6 +27,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -1311,11 +1313,9 @@ private fun SettingsScreen(
             )
         },
     ) { padding ->
-        Column(
-            modifier = Modifier.fillMaxSize().padding(padding).padding(16.dp)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
+        val secState = rememberLazyListState()
+        val sections: List<Pair<String, @Composable () -> Unit>> = listOf(
+            "Подключение" to @Composable {
             Text("WorksPad MAM", style = MaterialTheme.typography.titleSmall)
             field("Сервер", saved.mamServer) { v -> upd { s -> s.copy(mamServer = v) } }
             field("ClientID", saved.mamClientId) { v -> upd { s -> s.copy(mamClientId = v) } }
@@ -1352,40 +1352,6 @@ private fun SettingsScreen(
             if (mamResult.isNotEmpty()) {
                 Text(mamResult, style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary)
-            }
-
-            Text("Модель", style = MaterialTheme.typography.titleSmall)
-            field("Сервер (baseUrl)", saved.baseUrl) { v -> upd { s -> s.copy(baseUrl = v) } }
-            field("API key", saved.apiKey) { v -> upd { s -> s.copy(apiKey = v) } }
-            field("Модель", saved.model) { v -> upd { s -> s.copy(model = v) } }
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text("t=${(saved.temperature * 10).roundToInt() / 10f}")
-                Slider(
-                    value = saved.temperature.toFloat(),
-                    onValueChange = { v -> upd { it.copy(temperature = (v * 10).roundToInt() / 10.0) } },
-                    valueRange = 0f..1.5f,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-            field("max_tokens", saved.maxTokens.toString()) {
-                it.toIntOrNull()?.let { n -> upd { s -> s.copy(maxTokens = n) } }
-            }
-            field("Системный промпт", saved.systemPrompt, lines = 6) { v -> upd { s -> s.copy(systemPrompt = v) } }
-
-            Text("ИФТ (Langflow)", style = MaterialTheme.typography.titleSmall)
-            field("URL", saved.langflowUrl) { v -> upd { s -> s.copy(langflowUrl = v) } }
-            field("API key", saved.langflowKey) { v -> upd { s -> s.copy(langflowKey = v) } }
-            field("Flow ID", saved.langflowFlowId) { v -> upd { s -> s.copy(langflowFlowId = v) } }
-            Text("Кнопка отправки по умолчанию", style = MaterialTheme.typography.titleSmall)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(!saved.defaultSendToModel, { upd { it.copy(defaultSendToModel = false) } },
-                    { Text("Синяя — ИФТ-флоу") })
-                FilterChip(saved.defaultSendToModel, { upd { it.copy(defaultSendToModel = true) } },
-                    { Text("Зелёная — модель") })
             }
 
             Text("EPA (ИФТ)", style = MaterialTheme.typography.titleSmall)
@@ -1458,94 +1424,46 @@ private fun SettingsScreen(
                     color = MaterialTheme.colorScheme.primary)
             }
 
+            },
+            "Модель и ИФТ" to @Composable {
+            Text("Модель", style = MaterialTheme.typography.titleSmall)
+            field("Сервер (baseUrl)", saved.baseUrl) { v -> upd { s -> s.copy(baseUrl = v) } }
+            field("API key", saved.apiKey) { v -> upd { s -> s.copy(apiKey = v) } }
+            field("Модель", saved.model) { v -> upd { s -> s.copy(model = v) } }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("t=${(saved.temperature * 10).roundToInt() / 10f}")
+                Slider(
+                    value = saved.temperature.toFloat(),
+                    onValueChange = { v -> upd { it.copy(temperature = (v * 10).roundToInt() / 10.0) } },
+                    valueRange = 0f..1.5f,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            field("max_tokens", saved.maxTokens.toString()) {
+                it.toIntOrNull()?.let { n -> upd { s -> s.copy(maxTokens = n) } }
+            }
+            field("Системный промпт", saved.systemPrompt, lines = 6) { v -> upd { s -> s.copy(systemPrompt = v) } }
+
+            Text("ИФТ (Langflow)", style = MaterialTheme.typography.titleSmall)
+            field("URL", saved.langflowUrl) { v -> upd { s -> s.copy(langflowUrl = v) } }
+            field("API key", saved.langflowKey) { v -> upd { s -> s.copy(langflowKey = v) } }
+            field("Flow ID", saved.langflowFlowId) { v -> upd { s -> s.copy(langflowFlowId = v) } }
+            Text("Кнопка отправки по умолчанию", style = MaterialTheme.typography.titleSmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(!saved.defaultSendToModel, { upd { it.copy(defaultSendToModel = false) } },
+                    { Text("Синяя — ИФТ-флоу") })
+                FilterChip(saved.defaultSendToModel, { upd { it.copy(defaultSendToModel = true) } },
+                    { Text("Зелёная — модель") })
+            }
+
+            },
+            "Сценарии" to @Composable {
             Text("Поиск", style = MaterialTheme.typography.titleSmall)
             switchRow("Интернет-поиск (MCP)", saved.searchEnabled) { v -> upd { it.copy(searchEnabled = v) } }
-
-            Text("Речь", style = MaterialTheme.typography.titleSmall)
-            switchRow("STT через flow (langflow2)", saved.sttUseFlow) { v -> upd { it.copy(sttUseFlow = v) } }
-            pick("Голос:", listOf(
-                (if (saved.ttsVoice == "irina") "Ирина ✓" else "Ирина") to { upd { it.copy(ttsVoice = "irina") } },
-                (if (saved.ttsVoice == "dmitri") "Дмитрий ✓" else "Дмитрий") to { upd { it.copy(ttsVoice = "dmitri") } },
-            ))
-            switchRow("Читать сразу", saved.ttsAuto) { v -> upd { it.copy(ttsAuto = v) } }
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text("Темп ${(saved.ttsSpeed * 10).roundToInt() / 10f}×")
-                Slider(
-                    value = saved.ttsSpeed,
-                    onValueChange = { v -> upd { it.copy(ttsSpeed = (v * 10).roundToInt() / 10f) } },
-                    valueRange = 0.5f..2f,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text("Запись ${saved.voiceMaxSeconds}с")
-                Slider(
-                    value = saved.voiceMaxSeconds.toFloat(),
-                    onValueChange = { v -> upd { it.copy(voiceMaxSeconds = v.roundToInt()) } },
-                    valueRange = 5f..120f,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-
-            Text("Интерфейс", style = MaterialTheme.typography.titleSmall)
-            pick("Тема:", listOf(
-                (if (saved.themeMode == 0) "Системная ✓" else "Системная") to { upd { it.copy(themeMode = 0) } },
-                (if (saved.themeMode == 1) "Светлая ✓" else "Светлая") to { upd { it.copy(themeMode = 1) } },
-                (if (saved.themeMode == 2) "Тёмная ✓" else "Тёмная") to { upd { it.copy(themeMode = 2) } },
-            ))
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text("Орбы ${(saved.orbSpeed * 10).roundToInt() / 10f}×")
-                Slider(
-                    value = saved.orbSpeed,
-                    onValueChange = { v -> upd { it.copy(orbSpeed = (v * 10).roundToInt() / 10f) } },
-                    valueRange = 0.2f..3f,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-            switchRow("Кольца вместо точек", saved.statusRings) { v -> upd { it.copy(statusRings = v) } }
-            Text("Режим вывода ответа", style = MaterialTheme.typography.titleSmall)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(saved.answerScrollMode == 1, { upd { it.copy(answerScrollMode = 1) } },
-                    { Text("Скролл за ответом") })
-                FilterChip(saved.answerScrollMode == 2, { upd { it.copy(answerScrollMode = 2) } },
-                    { Text("К началу ответа") })
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(saved.answerScrollMode == 3, { upd { it.copy(answerScrollMode = 3) } },
-                    { Text("Вопрос + ответ") })
-                FilterChip(saved.answerScrollMode == 4, { upd { it.copy(answerScrollMode = 4) } },
-                    { Text("Без скролла") })
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(saved.answerScrollMode == 5, { upd { it.copy(answerScrollMode = 5) } },
-                    { Text("Заполнение сверху") })
-            }
-            Text("Поле ввода", style = MaterialTheme.typography.titleSmall)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(saved.composerLayout == "classic", { upd { it.copy(composerLayout = "classic") } },
-                    { Text("В одну строку") })
-                FilterChip(saved.composerLayout == "rows", { upd { it.copy(composerLayout = "rows") } },
-                    { Text("В две строки") })
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(saved.composerLayout == "longpress", { upd { it.copy(composerLayout = "longpress") } },
-                    { Text("Долгое нажатие") })
-                FilterChip(saved.composerLayout == "chip_top", { upd { it.copy(composerLayout = "chip_top") } },
-                    { Text("Пилюля") })
-            }
-            switchRow("Голос — сразу отправлять", saved.sttAutoSend) { v -> upd { it.copy(sttAutoSend = v) } }
 
             Text("Сценарии (шаблоны запросов)", style = MaterialTheme.typography.titleSmall)
             saved.promptTemplates.forEachIndexed { i, tpl ->
@@ -1603,6 +1521,98 @@ private fun SettingsScreen(
                 it.toIntOrNull()?.let { n -> upd { s -> s.copy(extractionTimeoutSec = n) } }
             }
             // Отладочный лог: видно на телефоне без adb (MAM/EPA/Langflow/отправка).
+            },
+            "Речь" to @Composable {
+            Text("Речь", style = MaterialTheme.typography.titleSmall)
+            switchRow("STT через flow (langflow2)", saved.sttUseFlow) { v -> upd { it.copy(sttUseFlow = v) } }
+            pick("Голос:", listOf(
+                (if (saved.ttsVoice == "irina") "Ирина ✓" else "Ирина") to { upd { it.copy(ttsVoice = "irina") } },
+                (if (saved.ttsVoice == "dmitri") "Дмитрий ✓" else "Дмитрий") to { upd { it.copy(ttsVoice = "dmitri") } },
+            ))
+            switchRow("Читать сразу", saved.ttsAuto) { v -> upd { it.copy(ttsAuto = v) } }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("Темп ${(saved.ttsSpeed * 10).roundToInt() / 10f}×")
+                Slider(
+                    value = saved.ttsSpeed,
+                    onValueChange = { v -> upd { it.copy(ttsSpeed = (v * 10).roundToInt() / 10f) } },
+                    valueRange = 0.5f..2f,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("Запись ${saved.voiceMaxSeconds}с")
+                Slider(
+                    value = saved.voiceMaxSeconds.toFloat(),
+                    onValueChange = { v -> upd { it.copy(voiceMaxSeconds = v.roundToInt()) } },
+                    valueRange = 5f..120f,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+
+            },
+            "Интерфейс" to @Composable {
+            Text("Интерфейс", style = MaterialTheme.typography.titleSmall)
+            pick("Тема:", listOf(
+                (if (saved.themeMode == 0) "Системная ✓" else "Системная") to { upd { it.copy(themeMode = 0) } },
+                (if (saved.themeMode == 1) "Светлая ✓" else "Светлая") to { upd { it.copy(themeMode = 1) } },
+                (if (saved.themeMode == 2) "Тёмная ✓" else "Тёмная") to { upd { it.copy(themeMode = 2) } },
+            ))
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("Орбы ${(saved.orbSpeed * 10).roundToInt() / 10f}×")
+                Slider(
+                    value = saved.orbSpeed,
+                    onValueChange = { v -> upd { it.copy(orbSpeed = (v * 10).roundToInt() / 10f) } },
+                    valueRange = 0.2f..3f,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            switchRow("Кольца вместо точек", saved.statusRings) { v -> upd { it.copy(statusRings = v) } }
+            Text("Режим вывода ответа", style = MaterialTheme.typography.titleSmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(saved.answerScrollMode == 1, { upd { it.copy(answerScrollMode = 1) } },
+                    { Text("Скролл за ответом") })
+                FilterChip(saved.answerScrollMode == 2, { upd { it.copy(answerScrollMode = 2) } },
+                    { Text("К началу ответа") })
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(saved.answerScrollMode == 3, { upd { it.copy(answerScrollMode = 3) } },
+                    { Text("Вопрос + ответ") })
+                FilterChip(saved.answerScrollMode == 4, { upd { it.copy(answerScrollMode = 4) } },
+                    { Text("Без скролла") })
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(saved.answerScrollMode == 5, { upd { it.copy(answerScrollMode = 5) } },
+                    { Text("Заполнение сверху") })
+            }
+            Text("Поле ввода", style = MaterialTheme.typography.titleSmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(saved.composerLayout == "classic", { upd { it.copy(composerLayout = "classic") } },
+                    { Text("В одну строку") })
+                FilterChip(saved.composerLayout == "rows", { upd { it.copy(composerLayout = "rows") } },
+                    { Text("В две строки") })
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(saved.composerLayout == "longpress", { upd { it.copy(composerLayout = "longpress") } },
+                    { Text("Долгое нажатие") })
+                FilterChip(saved.composerLayout == "chip_top", { upd { it.copy(composerLayout = "chip_top") } },
+                    { Text("Пилюля") })
+            }
+            switchRow("Голос — сразу отправлять", saved.sttAutoSend) { v -> upd { it.copy(sttAutoSend = v) } }
+
+            },
+            "Логи" to @Composable {
             Text("Логи", style = MaterialTheme.typography.titleSmall)
             val logLines by com.in40.aichat.kmp.shared.util.AppLog.lines.collectAsState()
             val logScroll = rememberScrollState()
@@ -1631,7 +1641,42 @@ private fun SettingsScreen(
                 Button(onClick = { com.in40.aichat.kmp.shared.util.AppLog.clear() }) { Text("Очистить") }
             }
 
-            TextButton(onClick = onBack) { Text("Готово") }
+            },
+        )
+        Column(Modifier.fillMaxSize().padding(padding)) {
+            // One-page с оглавлением (best practice для плотных настроек: чипы-якоря,
+            // активный подсвечивается при прокрутке; табы прячут часть настроек).
+            LazyRow(
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                sections.forEachIndexed { i, s ->
+                    item {
+                        FilterChip(
+                            secState.firstVisibleItemIndex == i,
+                            { scope.launch { secState.animateScrollToItem(i) } },
+                            { Text(s.first) },
+                        )
+                    }
+                }
+            }
+            LazyColumn(
+                state = secState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(20.dp),
+            ) {
+                sections.forEach { (name, content) ->
+                    item(key = name) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(name, style = MaterialTheme.typography.titleMedium)
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            content()
+                        }
+                    }
+                }
+                item { TextButton(onClick = onBack) { Text("Готово") } }
+            }
         }
     }
 }
