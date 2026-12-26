@@ -1122,12 +1122,12 @@ private fun MessageRow(
         if (message.id != null) {
             val tint = MaterialTheme.colorScheme.outline
             if (isUser) {
-                // Боевой набор под вопросом: ✎ переслать, копировать, удалить.
+                // Под вопросом: копировать (всегда слева), ✎ переслать, удалить (всегда справа).
                 Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                    ActionIcon(Icons.Filled.Edit, "Редактировать и отправить", tint, onEdit)
                     ActionIcon(Icons.Filled.ContentCopy, "Копировать", tint) {
                         clipboard.setText(AnnotatedString(message.content))
                     }
+                    ActionIcon(Icons.Filled.Edit, "Редактировать и отправить", tint, onEdit)
                     ActionIcon(Icons.Filled.DeleteOutline, "Удалить", tint, onDelete)
                 }
             } else {
