@@ -78,22 +78,43 @@ class ToolDispatcher(
     private suspend fun photosSearch(argumentsJson: String): String {
         val q = arg(argumentsJson, "query") ?: return "photos_search: не указан query"
         val n = arg(argumentsJson, "count")?.toIntOrNull()?.coerceIn(1, 6) ?: 4
-        val search = runCatching { mcp.search("$q фото", n + 4) }
-            .getOrElse { return "photos_search: поиск недоступен: ${'$'}{it.message?.take(60)}" }
-        val pages = digestUrlRe.findAll(search).map { it.value }.distinct().take(n + 4).toList()
-        val found = ArrayList<String>()
-        for (u in pages) {
-            if (found.size >= n) break
-            val html = runCatching {
-                http.get(u) { header("User-Agent", "Mozilla/5.0 (X11; Linux x86_64)") }
-                    .bodyAsText().take(150_000)
-            }.getOrNull() ?: continue
-            ogImage(html, u)?.let { if (it !in found) found += it }
+        // 1) Bing Images: отдаёт прямые URL картинок прямо в HTML выдачи.
+        var found = ArrayList(bingPhotos(q, n))
+        com.in40.aichat.kmp.shared.util.AppLog.add("photos_search: bing=${found.size}")
+        // 2) запасной путь: og:image прочитанных страниц текстового поиска
+        // (сток-сайты отдают ботам 403, поэтому он и был вторым).
+        if (found.size < n) {
+            val search = runCatching { mcp.search("$q фото", n + 4) }.getOrNull().orEmpty()
+            val pages = digestUrlRe.findAll(search).map { it.value }.distinct().take(n + 4).toList()
+            for (u in pages) {
+                if (found.size >= n) break
+                val html = runCatching {
+                    http.get(u) { header("User-Agent", "Mozilla/5.0 (X11; Linux x86_64)") }
+                        .bodyAsText().take(150_000)
+                }.getOrNull() ?: continue
+                ogImage(html, u)?.let { if (it !in found) found += it }
+            }
         }
+        com.in40.aichat.kmp.shared.util.AppLog.add("photos_search: итого ${found.size}")
         if (found.isEmpty()) return "photos_search: по запросу «$q» картинок не нашлось"
         photos += found
         return "Найдены фото — прямые ссылки на изображения (приложение покажет их картинками):\n" +
             found.joinToString("\n") { "- $it" }
+    }
+
+    /** Bing Images: murl («media url») из встроенного JSON выдачи. */
+    private suspend fun bingPhotos(q: String, n: Int): List<String> {
+        val url = "https://www.bing.com/images/search?q=" +
+            (q + " фото").encodeURLParameter() + "&count=" + (n + 2)
+        val html = runCatching {
+            http.get(url) { header("User-Agent", "Mozilla/5.0 (X11; Linux x86_64)") }
+                .bodyAsText().take(600_000)
+        }.getOrNull() ?: return emptyList()
+        val re = Regex("""murl(?:&quot;|\")\s*:\s*(?:&quot;|\")(https?://.+?)(?:&quot;|\")""")
+        return re.findAll(html).map { it.groupValues[1] }
+            .filter { it.endsWith(".jpg", true) || it.endsWith(".jpeg", true) ||
+                it.endsWith(".png", true) || it.endsWith(".webp", true) || it.contains("jpg") }
+            .distinct().take(n).toList()
     }
 
     /** og:image / twitter:image из HTML, приведённый к абсолютному http-URL. */
