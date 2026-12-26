@@ -113,6 +113,7 @@ class OpenAiClient(private val http: HttpClient = defaultClient()) {
                 var nData = 0
                 var nParsed = 0
                 var nContent = 0
+                val reasoning = StringBuilder()
                 while (true) {
                     val line = channel.readUTF8Line() ?: break
                     rawTotal += line.length + 1
@@ -131,7 +132,8 @@ class OpenAiClient(private val http: HttpClient = defaultClient()) {
                     }.getOrNull() ?: continue
                     nParsed++
                     delta.optJsonString("content")?.let { nContent++; gotContent = true; emit(ChatEvent.Content(it)) }
-                    delta.optJsonString("reasoning_content")?.let { emit(ChatEvent.Reasoning(it)) }
+                    delta.optJsonString("reasoning_content")?.let { reasoning.append(it) }
+                    delta.optJsonString("reasoning")?.let { reasoning.append(it) }
                     delta.optJsonArray("tool_calls")?.forEach { el ->
                         val obj = el.jsonObject
                         val index = (obj["index"] as? kotlinx.serialization.json.JsonPrimitive)
@@ -148,11 +150,21 @@ class OpenAiClient(private val http: HttpClient = defaultClient()) {
                         emit(ChatEvent.ToolCallReady(ToolCall(a.id.ifEmpty { "call_${a.hashCode()}" }, a.name, a.args.toString())))
                     }
                 }
-                // Отладка: парсер не извлёк ничего — начало и конец сырого тела + причина завершения.
                 if (!gotContent && acc.values.none { it.name.isNotEmpty() }) {
-                    emit(ChatEvent.Content(
-                        "RAW ($rawTotal байт, $endedBy, data-строк=$nData, распарсилось=$nParsed, content-чанков=$nContent)\nНАЧАЛО:\n```\n$raw\n```\nКОНЕЦ:\n```\n$tail\n```",
-                    ))
+                    if (reasoning.isNotBlank()) {
+                        // Модель выдала только размышления (без финального content) —
+                        // показываем их как ответ, это лучше пустоты.
+                        emit(ChatEvent.Content(reasoning.toString().trim()))
+                    } else {
+                        com.in40.aichat.kmp.shared.util.AppLog.add(
+                            "stream RAW ($rawTotal байт, $endedBy, data=$nData, parsed=$nParsed): " +
+                                raw.take(500),
+                        )
+                        emit(ChatEvent.Failed(
+                            "Модель вернула пустой ответ ($endedBy, data-строк=$nData). " +
+                                "Нажми «Повторить» — детали в логах.",
+                        ))
+                    }
                 }
                 emit(ChatEvent.Done)
             }
