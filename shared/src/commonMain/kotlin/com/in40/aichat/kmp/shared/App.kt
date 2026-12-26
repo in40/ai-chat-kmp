@@ -330,7 +330,10 @@ private fun ChatScreen(
                             // (раньше нельзя: последний корот item список за конец не скроллит),
                             // дальше хвост дописывается за видимой областью без движений.
                             pinTop.value = false; following.value = false
-                            listState.animateScrollToItem(lastIdx, 0)
+                            // scrollToItem (мгновенный): animateScrollToItem — suspend, его
+                            // убивает перезапуск LaunchedEffect'а следующим чанком, и край
+                            // так и не достигался.
+                            listState.scrollToItem(lastIdx, 0)
                         } else { pinTop.value = false; following.value = true }
                     }
                 }
