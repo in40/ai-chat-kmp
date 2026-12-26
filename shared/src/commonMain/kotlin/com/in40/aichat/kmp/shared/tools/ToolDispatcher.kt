@@ -207,17 +207,24 @@ class ToolDispatcher(
      */
     /** Свежие заголовки из RSS деловых/общих СМИ; при отказе — поисковый фид. */
     private suspend fun newsFeed(): String {
+        // Проверены живым запросом 26.12: деловые — РБК, Коммерсантъ, Ведомости, Интерфакс;
+        // общие — РИА, ТАСС, Lenta, RT. (MK/iz/gazeta/Forbes отдают HTML/Cloudflare вместо RSS.)
         val feeds = listOf(
             "https://rssexport.rbc.ru/rbcnews/news/30/full.rss",
-            "https://lenta.ru/rss/news",
+            "https://www.kommersant.ru/RSS/news.xml",
+            "https://www.vedomosti.ru/rss/news",
+            "https://www.interfax.ru/rss.asp",
+            "https://ria.ru/export/rss2/archive/index.xml",
             "https://tass.ru/rss/v2.xml",
+            "https://lenta.ru/rss/news",
+            "https://russian.rt.com/rss",
         )
         val titles = feeds.flatMap { u ->
             runCatching {
                 val xml = http.get(u) { header("User-Agent", "Mozilla/5.0") }.bodyAsText()
                 Regex("(?s)<title>(.*?)</title>").findAll(xml).drop(1).map { m ->
                     m.groupValues[1].replace("<![CDATA[", "").replace("]]>", "").trim()
-                }.filter { it.isNotBlank() }.take(40).toList()
+                }.filter { it.isNotBlank() }.take(25).toList()
             }.getOrNull().orEmpty()
         }
         if (titles.size >= 10) return titles.joinToString("\n")
