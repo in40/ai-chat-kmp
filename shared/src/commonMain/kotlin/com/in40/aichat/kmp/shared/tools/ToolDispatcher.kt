@@ -78,10 +78,16 @@ class ToolDispatcher(
     private suspend fun photosSearch(argumentsJson: String): String {
         val q = arg(argumentsJson, "query") ?: return "photos_search: не указан query"
         val n = arg(argumentsJson, "count")?.toIntOrNull()?.coerceIn(1, 6) ?: 4
-        // 1) Bing Images: отдаёт прямые URL картинок прямо в HTML выдачи.
-        var found = ArrayList(bingPhotos(q, n))
-        com.in40.aichat.kmp.shared.util.AppLog.add("photos_search: bing=${found.size}")
-        // 2) запасной путь: og:image прочитанных страниц текстового поиска
+        // 1) Openverse — CC-банк изображений с нормальным поиском по слову
+        // (Bing по «хорёк фото» выдаёт мусор: голубь, блюдо, свинки).
+        var found = ArrayList(openversePhotos(q, n))
+        com.in40.aichat.kmp.shared.util.AppLog.add("photos_search: openverse=${found.size}")
+        // 2) Bing Images: murl из HTML выдачи.
+        if (found.size < n) {
+            found.addAll(bingPhotos(q, n).filterNot { it in found }.take(n - found.size))
+            com.in40.aichat.kmp.shared.util.AppLog.add("photos_search: bing=${found.size}")
+        }
+        // 3) запасной путь: og:image прочитанных страниц текстового поиска
         // (сток-сайты отдают ботам 403, поэтому он и был вторым).
         if (found.size < n) {
             val search = runCatching { mcp.search("$q фото", n + 4) }.getOrNull().orEmpty()
@@ -100,6 +106,19 @@ class ToolDispatcher(
         photos += found
         return "Найдены фото — прямые ссылки на изображения (приложение покажет их картинками):\n" +
             found.joinToString("\n") { "- $it" }
+    }
+
+    /** Openverse API: прямые URL картинок по слову, без ключа. */
+    private suspend fun openversePhotos(q: String, n: Int): List<String> {
+        val json = runCatching {
+            http.get(
+                "https://api.openverse.org/v1/images/?q=" + q.encodeURLParameter() +
+                    "&page_size=" + (n + 2),
+            ) { header("User-Agent", "Mozilla/5.0 (X11; Linux x86_64)") }.bodyAsText().take(600_000)
+        }.getOrNull() ?: return emptyList()
+        val re = Regex("\"url\":\"(https?://[^\"]+\\.(?:jpg|jpeg|png|webp)[^\"]*)\"", RegexOption.IGNORE_CASE)
+        return re.findAll(json).map { it.groupValues[1].replace("\\/", "/") }
+            .distinct().take(n).toList()
     }
 
     /** Bing Images: murl («media url») из встроенного JSON выдачи. */

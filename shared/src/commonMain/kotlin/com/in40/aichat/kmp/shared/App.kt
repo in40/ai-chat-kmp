@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -1143,7 +1144,8 @@ private fun MessageRow(
                         // Обложки из photos_search: миниатюры качаются по URL, тап — вьюер.
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.padding(top = 6.dp),
+                            modifier = Modifier.padding(top = 6.dp)
+                                .horizontalScroll(rememberScrollState()),
                         ) {
                             photoUrls.forEachIndexed { i, u ->
                                 com.in40.aichat.kmp.shared.ui.RemoteImage(
