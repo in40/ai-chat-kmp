@@ -268,6 +268,7 @@ class ChatController(
         val uid = chatRepo.insertAndId(sid, Role.USER, label)
         _messages.update { it + UiMessage(uid, Role.USER, label) }
         job = bgScope.launch {
+            jobSid = sid
             _streaming.value = true
             _status.value = "«${plan.title}»: ищем новости и компании…"
             val mine = { _dialog.value == sid }
@@ -459,8 +460,11 @@ class ChatController(
     fun runAutomation(planRaw: String, inputs: Map<String, String>, scope: CoroutineScope) {
         val plan = com.in40.aichat.kmp.shared.automation.AutomationCodec.decode(planRaw) ?: return
         _autoResult.value = null
+        val sid = _dialog.value
+        jobSid = sid
         bgScope.launch {
             _autoStatus.value = "Запуск «${plan.title}»…"
+            val mine = { _dialog.value == sid }
             automationExecFlow = plan.executor
             val s = settingsRepo.settings.value
             val epa = EpaClient(mam, EpaClient.EpaSettings(baseUrl = s.epaBase, tokenBase = s.epaTokenBase))
@@ -468,12 +472,18 @@ class ChatController(
             val exec = com.in40.aichat.kmp.shared.automation.AutomationExecutor(
                 toolCall = { name, args -> dispatcher.execute(name, args) },
                 llmCall = automationLlm(),
-                onProgress = { _autoStatus.value = it },
+                onProgress = { if (mine()) _autoStatus.value = it },
             )
-            _autoResult.value = exec.run(plan, inputs, mapOf("slx" to (_slotInfo.value["slx"]?.takeIf { it.isNotBlank() } ?: s.epaSlx))).let {
+            val res = exec.run(plan, inputs, mapOf("slx" to (_slotInfo.value["slx"]?.takeIf { it.isNotBlank() } ?: s.epaSlx))).let {
                 if (it is com.in40.aichat.kmp.shared.automation.AutomationExecutor.Result.Html) it.copy(md = it.md + dispatcher.sourcesMd()) else it
             }
-            _autoStatus.value = null
+            if (mine()) {
+                _autoStatus.value = null
+                _autoResult.value = res
+            } else if (res is com.in40.aichat.kmp.shared.automation.AutomationExecutor.Result.Html) {
+                // пользователь ушёл в другой диалог — результат в свой, молча
+                chatRepo.insertAndId(sid, Role.ASSISTANT, res.md)
+            }
         }
     }
 
@@ -515,6 +525,8 @@ class ChatController(
 
 
     private var job: kotlinx.coroutines.Job? = null
+    /** Диалог-владелец текущего job: ⏹ и UI-обновления только для него. */
+    private var jobSid: String? = null
 
     fun send(
         text: String,
@@ -536,6 +548,7 @@ class ChatController(
         }
         _messages.update { it + UiMessage(userId, Role.USER, body, attachments = staged.map { it.toAttachment() }) }
         job = bgScope.launch {
+            jobSid = sid
             _streaming.value = true
             _streamingText.value = ""
             ttsHooks?.onStreamStart()
@@ -665,6 +678,7 @@ class ChatController(
 
     /** ⏹: прервать генерацию; уже набранный текст ответа сохраняется. */
     fun stopStreaming() {
+        if (jobSid != null && jobSid != _dialog.value) return // стоп относится только к текущему диалогу
         job?.cancel()
         job = null
         if (!_streaming.value) return
