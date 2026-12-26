@@ -136,6 +136,11 @@ class ChatController(
     val slotsBusy: StateFlow<Boolean> = _slotsBusy.asStateFlow()
     private val _slotsNote = MutableStateFlow<String?>(null)
     val slotsNote: StateFlow<String?> = _slotsNote.asStateFlow()
+    /** Скоуп вне жизненного цикла Compose: поворот экрана не рвёт генерацию/автоматизации. */
+    private val bgScope = kotlinx.coroutines.CoroutineScope(
+        kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default,
+    )
+
     private val _status = MutableStateFlow<String?>(null)
     val status: StateFlow<String?> = _status.asStateFlow()
 
@@ -258,7 +263,7 @@ class ChatController(
         val sid = _dialog.value
         val uid = chatRepo.insertAndId(sid, Role.USER, label)
         _messages.update { it + UiMessage(uid, Role.USER, label) }
-        job = scope.launch {
+        job = bgScope.launch {
             _streaming.value = true
             _status.value = "«${plan.title}»: ищем новости и компании…"
             automationExecFlow = plan.executor
@@ -448,7 +453,7 @@ class ChatController(
     fun runAutomation(planRaw: String, inputs: Map<String, String>, scope: CoroutineScope) {
         val plan = com.in40.aichat.kmp.shared.automation.AutomationCodec.decode(planRaw) ?: return
         _autoResult.value = null
-        scope.launch {
+        bgScope.launch {
             _autoStatus.value = "Запуск «${plan.title}»…"
             automationExecFlow = plan.executor
             val s = settingsRepo.settings.value
@@ -524,7 +529,7 @@ class ChatController(
             chatRepo.renameSession(sid, trimmed.ifBlank { staged.firstOrNull()?.name ?: "Файл" }.take(48))
         }
         _messages.update { it + UiMessage(userId, Role.USER, body, attachments = staged.map { it.toAttachment() }) }
-        job = scope.launch {
+        job = bgScope.launch {
             _streaming.value = true
             _streamingText.value = ""
             ttsHooks?.onStreamStart()
