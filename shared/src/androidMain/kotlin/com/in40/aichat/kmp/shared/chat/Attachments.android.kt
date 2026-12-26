@@ -179,10 +179,22 @@ actual fun rememberAttachmentPickers(onPicked: (String) -> Unit): AttachmentPick
     )
 }
 
-actual fun decodeDataUrlBitmap(dataUrl: String?): androidx.compose.ui.graphics.ImageBitmap? = runCatching {
+actual fun decodeDataUrlBitmap(
+    dataUrl: String?, maxSide: Int,
+): androidx.compose.ui.graphics.ImageBitmap? = runCatching {
     if (dataUrl == null) return null
     val payload = dataUrl.substringAfter("base64,", "")
     if (payload.isEmpty()) return null
     val bytes = Base64.decode(payload, Base64.DEFAULT)
-    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+    val opts = android.graphics.BitmapFactory.Options()
+    if (maxSide > 0) {
+        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        var sample = 1
+        while (bounds.outWidth / (sample * 2) >= maxSide && bounds.outHeight / (sample * 2) >= maxSide) {
+            sample *= 2
+        }
+        opts.inSampleSize = sample
+    }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)?.asImageBitmap()
 }.getOrNull()

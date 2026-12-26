@@ -1057,7 +1057,7 @@ private fun MessageRow(
 ) {
     val isUser = message.role == Role.USER
     val clipboard = LocalClipboardManager.current
-    var viewImage by remember { mutableStateOf<Attachment?>(null) }
+    var viewerIdx by remember { mutableStateOf(-1) }
     Column(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = if (isUser) Alignment.End else Alignment.Start,
@@ -1076,6 +1076,7 @@ private fun MessageRow(
         ) {
             Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
                 if (message.attachments.isNotEmpty()) {
+                    val imageAtts = message.attachments.filter { it.isImage }
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.padding(bottom = 6.dp),
@@ -1085,7 +1086,7 @@ private fun MessageRow(
                                 AttachmentThumb(
                                     a.dataUrl,
                                     Modifier.size(96.dp).clip(RoundedCornerShape(12.dp))
-                                        .clickable { viewImage = a },
+                                        .clickable { viewerIdx = imageAtts.indexOf(a) },
                                 )
                             } else {
                                 Surface(shape = MaterialTheme.shapes.small, tonalElevation = 2.dp) {
@@ -1194,25 +1195,49 @@ private fun MessageRow(
     }
 
     // Тап по картинке — полноэкранный просмотр (боевой ImageViewer).
-    viewImage?.let { img ->
+    // Паттерн Telegram/ChatGPT: свайп по всем картинкам сообщения, счётчик «2/5»,
+    // тап по фону — закрыть.
+    val viewerImgs = message.attachments.filter { it.isImage }
+    if (viewerIdx in viewerImgs.indices) {
+        val pager = androidx.compose.foundation.pager.rememberPagerState(initialPage = viewerIdx) {
+            viewerImgs.size
+        }
         Dialog(
-            onDismissRequest = { viewImage = null },
+            onDismissRequest = { viewerIdx = -1 },
             properties = DialogProperties(usePlatformDefaultWidth = false),
         ) {
             Box(
                 Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.92f))
-                    .clickable { viewImage = null },
-                contentAlignment = Alignment.Center,
+                    .clickable { viewerIdx = -1 },
             ) {
-                val bmp = remember(img) { decodeDataUrlBitmap(img.dataUrl) }
-                if (bmp != null) {
-                    Image(
-                        bitmap = bmp, contentDescription = img.name,
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier.fillMaxSize().padding(8.dp),
-                    )
-                } else {
-                    Text("Не удалось показать изображение", color = Color.White)
+                androidx.compose.foundation.pager.HorizontalPager(state = pager, modifier = Modifier.fillMaxSize()) { page ->
+                    val img = viewerImgs[page]
+                    val bmp = remember(img) { decodeDataUrlBitmap(img.dataUrl) }
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        if (bmp != null) {
+                            Image(
+                                bitmap = bmp, contentDescription = img.name,
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier.fillMaxSize().padding(8.dp),
+                            )
+                        } else {
+                            Text("Не удалось показать изображение", color = Color.White)
+                        }
+                    }
+                }
+                if (viewerImgs.size > 1) {
+                    Surface(
+                        Modifier.align(Alignment.TopCenter).padding(12.dp),
+                        shape = CircleShape,
+                        color = Color.Black.copy(alpha = 0.55f),
+                    ) {
+                        Text(
+                            "${'$'}{pager.currentPage + 1} / ${'$'}{viewerImgs.size}",
+                            color = Color.White,
+                            style = MaterialTheme.typography.labelLarge,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        )
+                    }
                 }
             }
         }

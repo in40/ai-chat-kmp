@@ -12,10 +12,17 @@ actual fun rememberAttachmentPickers(onPicked: (String) -> Unit): AttachmentPick
     AttachmentPickers(gallery = {}, camera = {}, file = {})
 
 @OptIn(kotlin.io.encoding.ExperimentalEncodingApi::class)
-actual fun decodeDataUrlBitmap(dataUrl: String?): androidx.compose.ui.graphics.ImageBitmap? = runCatching {
+actual fun decodeDataUrlBitmap(
+    dataUrl: String?, maxSide: Int,
+): androidx.compose.ui.graphics.ImageBitmap? = runCatching {
     if (dataUrl == null) return null
     val payload = dataUrl.substringAfter("base64,", "")
     if (payload.isEmpty()) return null
     val bytes = kotlin.io.encoding.Base64.decode(payload)
-    org.jetbrains.skia.Image.makeFromEncoded(bytes).toComposeImageBitmap()
+    val img = org.jetbrains.skia.Image.makeFromEncoded(bytes)
+    val out = if (maxSide > 0 && (img.width > maxSide || img.height > maxSide)) {
+        val k = maxSide.toFloat() / maxOf(img.width, img.height)
+        img.scaled((img.width * k).toInt().coerceAtLeast(1), (img.height * k).toInt().coerceAtLeast(1), true)
+    } else img
+    out.toComposeImageBitmap()
 }.getOrNull()

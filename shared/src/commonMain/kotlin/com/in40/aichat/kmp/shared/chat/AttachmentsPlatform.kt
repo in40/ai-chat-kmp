@@ -23,4 +23,5 @@ class AttachmentPickers(
 expect fun rememberAttachmentPickers(onPicked: (String) -> Unit): AttachmentPickers
 
 /** base64 `data:` → ImageBitmap для миниатюр; null при любой ошибке. */
-expect fun decodeDataUrlBitmap(dataUrl: String?): androidx.compose.ui.graphics.ImageBitmap?
+/** [maxSide] > 0 — декодировать с уменьшением до стороны maxSide px (миниатюры не жрут память). */
+expect fun decodeDataUrlBitmap(dataUrl: String?, maxSide: Int = 0): androidx.compose.ui.graphics.ImageBitmap?

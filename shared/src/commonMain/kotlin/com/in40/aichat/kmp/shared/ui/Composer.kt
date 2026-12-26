@@ -156,7 +156,7 @@ fun Composer(
 /** Миниатюра картинки из base64 `data:` (порт decodeDataUrl на Skia). */
 @Composable
 fun AttachmentThumb(dataUrl: String?, modifier: Modifier = Modifier) {
-    val bmp = remember(dataUrl) { decodeDataUrlBitmap(dataUrl) }
+    val bmp = remember(dataUrl) { decodeDataUrlBitmap(dataUrl, maxSide = 320) }
     if (bmp != null) {
         Image(bitmap = bmp, contentDescription = null,
             contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = modifier)
