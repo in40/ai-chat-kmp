@@ -154,22 +154,40 @@ import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 /** Общий корень UI: чат поверх общего Ktor+SQLDelight; настройки — вторым экраном. */
+/**
+ * Граф синглтонов приложения. Хранится в top-level переменной, а не в remember:
+ * remember живёт до пересоздания Activity (поворот экрана) — с ним фоновые корутины
+ * оставались в «мёртвом» контроллере и работа молча пропадала.
+ */
+private class AppGraph(
+    val settingsRepo: SettingsRepository,
+    val mam: com.in40.aichat.kmp.shared.epa.MamBridge,
+    val chat: ChatController,
+    val tts: com.in40.aichat.kmp.shared.tts.Tts,
+)
+
+private var appGraph: AppGraph? = null
+
 @Composable
 fun App(buildStamp: String = "dev") {
-    val settingsRepo = remember { SettingsRepository(platformSettingsStore()) }
+    val g = remember {
+        appGraph ?: run {
+            val repo = SettingsRepository(platformSettingsStore())
+            val mam = createMamBridge()
+            AppGraph(repo, mam, ChatController(repo, mamProvider = { mam }), createTts())
+                .also { appGraph = it }
+        }
+    }
+    val settingsRepo = g.settingsRepo
     val saved by settingsRepo.settings.collectAsState()
     LaunchedEffect(Unit) { com.in40.aichat.kmp.shared.util.AppLog.add("старт: сборка $buildStamp") }
     val dark = when (saved.themeMode) { 1 -> false; 2 -> true; else -> isSystemInDarkTheme() }
     AiChatTheme(darkTheme = dark) {
         var showSettings by remember { mutableStateOf(false) }
-        // Мост MAM один на всё приложение: авторизация из настроек видна чату.
-        val mam = remember { createMamBridge() }
         if (showSettings) {
-            SettingsScreen(settingsRepo, buildStamp, mam) { showSettings = false }
+            SettingsScreen(settingsRepo, buildStamp, g.mam) { showSettings = false }
         } else {
-            val chat = remember { ChatController(settingsRepo, mamProvider = { mam }) }
-            val tts = remember { createTts() }
-            ChatScreen(chat, tts, settingsRepo, onOpenSettings = { showSettings = true })
+            ChatScreen(g.chat, g.tts, settingsRepo, onOpenSettings = { showSettings = true })
         }
     }
 }
@@ -409,6 +427,7 @@ private fun ChatScreen(
                     singleLine = true,
                     leadingIcon = { Icon(Icons.Filled.Search, null) },
                     placeholder = { Text("Поиск по диалогам", maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
                     modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                 )
                 val shownSessions = if (drawerSearch.isBlank()) sessions

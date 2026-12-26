@@ -132,46 +132,34 @@ class ToolDispatcher(
      * TOP-N «кто на слуху»: новости за сутки → модель выделяет компании →
      * EPA-поиск каждой → карточка клиента. Возвращает JSON-массив со всеми данными.
      */
+    /**
+     * TOP-N «кто на слуху» — детерминированно: лента = RSS-заголовки; кандидаты = LLM-NER;
+     * ранжирование = сколько раз название встречается в заголовках; контекст = сами
+     * заголовки (это и есть новости), никаких хрупких поисков/скачиваний страниц на компанию.
+     */
     private suspend fun topClients(argumentsJson: String): String {
         val n = arg(argumentsJson, "count")?.toIntOrNull()?.coerceIn(1, 10) ?: 5
         val warns = mutableListOf<String>()
-        // Лента = реальные заголовки свежих новостей из RSS СМИ (не поисковые сниппеты-агрегаторы,
-        // которые и порождали «Сбербанк из ниоткуда»).
         val feed = newsFeed()
         if (feed.isBlank()) {
             warns += "Ленты новостей недоступны"
             return "[{\"warnings\":" + jsonStr(warns.joinToString("; ")) + "}]"
         }
-        val candidates = extractCompanies(feed, n * 2)
+        val candidates = extractCompanies(feed, n * 3)
         if (candidates.isEmpty()) return "[{\"warnings\":" +
             jsonStr("Коммерческих компаний в сегодняшних заголовках не найдено (или LLM недоступна) — TOP пуст") + "]}"
+        val lines = feed.lines().filter { it.isNotBlank() }
+        val scored = candidates
+            .map { c -> c to lines.count { l -> l.contains(c, ignoreCase = true) } }
+            .filter { it.second > 0 }
+            .sortedByDescending { it.second }
+            .take(n)
+        if (scored.isEmpty()) return "[{\"warnings\":" +
+            jsonStr("Кандидаты не подтвердились упоминаниями в заголовках") + "]}"
         val out = StringBuilder("[")
-        var kept = 0
-        for (name in candidates) {
-            if (kept >= n) break
-            val clean = name.replace(Regex("^(ПАО|ОАО|АО|ПАО)\\s*"), "").trim().trim('«', '»')
-            // Персональный контекст: сниппеты поисковой выдачи, но только деловые/новостные
-            // домены — иначе топ выигрывают корпоративные сайты с рекламой (ЭвоКарго-кейс).
-            val raw = runCatching { mcp.search("\"$clean\" новости", 6) }.getOrNull().orEmpty()
-            // только статьи: тег-страницы/ленты («последние новости Сбербанк») — мусор,
-            // на них модель честно пишет «упоминаний нет», и компания зря ест место в TOP.
-            val urls = digestUrlRe.findAll(raw).map { it.value }
-                .filter { u -> NEWS_HOSTS.any { h -> u.contains(h) } && isArticleUrl(u) }
-                .distinct().take(2).toList()
-            if (urls.isEmpty()) {
-                warns += "«$name»: статей в новостных СМИ нет — не включена"
-                continue
-            }
-            val pages = urls.mapNotNull { u ->
-                runCatching { fetchText(u) }.getOrNull()
-                    ?.takeIf { it.isNotBlank() && it.length > 200 && it.contains(clean, true) }
-                    ?.let { "## $u\n$it" }
-            }
-            if (pages.isEmpty()) {
-                warns += "«$name»: статьи не читаются или без упоминания компании — не включена"
-                continue
-            }
-            val cnews = pages.joinToString("\n").take(2500)
+        for ((name, cnt) in scored) {
+            val clean = name.replace(Regex("^(ПАО|ОАО|АО)\\s*"), "").trim().trim('«', '»')
+            val headlines = lines.filter { it.contains(clean, ignoreCase = true) }.take(5)
             val search = runCatching { epaSearch("""{"query":"${clean.replace("\"", "")}"}""") }
                 .getOrElse { ew -> "EPA недоступен: ${ew.message?.take(60)}" }
             if (search.startsWith("EPA HTTP") || search.startsWith("search_companies: по"))
@@ -182,10 +170,10 @@ class ToolDispatcher(
                 .getOrElse { ew -> warns += "Карточка «$clean» недоступна: ${ew.message?.take(60)}"; "\"\"" } else "\"\""
             if (out.length > 1) out.append(",")
             out.append("{\"company\":").append(jsonStr(clean))
+                .append(",\"mentions\":").append(cnt)
                 .append(",\"slxId\":").append(jsonStr(slx))
                 .append(",\"card\":").append(card.ifBlank { "\"\"" })
-                .append(",\"news\":").append(jsonStr(cnews.take(2000))).append("}")
-            kept++
+                .append(",\"headlines\":").append(jsonStr(headlines.joinToString("\n"))).append("}")
         }
         if (warns.isNotEmpty()) {
             val w = warns.joinToString(",") { jsonStr(it) }
@@ -193,7 +181,7 @@ class ToolDispatcher(
             out.append("{\"warnings\":[").append(w).append("]}")
         }
         out.append("]")
-        recordSource(TOOL_TOP_CLIENTS, argumentsJson, "EPA API · поиск компаний TOP-$n")
+        recordSource(TOOL_TOP_CLIENTS, argumentsJson, "RSS-ленты 8 СМИ · упоминания TOP-$n")
         return out.toString()
     }
 
