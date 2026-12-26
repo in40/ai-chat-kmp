@@ -597,6 +597,13 @@ class ChatController(
                 // Внутренний контур требует тоннеля WorksPad — боевой Transport.
                 val tunnel = mam.tunnelClient()
                 AppLog.add("send → ИФТ ${s.langflowUrl} flow=${s.langflowFlowId} tunnel=${if (tunnel != null) "SDK" else "НЕТ"}")
+                if (tunnel == null && s.langflowUrl.contains("chcp-if")) {
+                    // Внутренний контур без туннеля недоступен в принципе — честная ошибка вместо reset.
+                    _error.value = "ИФТ требует туннель WorksPad, а он не поднят (сбой MDM-агента). " +
+                        "Отправьте зелёной кнопкой — через внешнюю модель."
+                    _streaming.value = false
+                    return@launch
+                }
                 runCatching {
                     IftFrontendTools(LangflowClient(), dispatcher).run(
                         s.langflowUrl, langflowKeyFor(s), s.langflowFlowId, session,
