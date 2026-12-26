@@ -13,8 +13,14 @@ expect suspend fun prepareAttachment(uri: String, forcedMime: String? = null): P
  * Платформенный выбор файла: возвращает лончер; [onPicked] получает content-URI.
  * На iOS — no-op (SDK WorksPad/файловый пикер не подтверждён).
  */
-@Composable
-expect fun rememberAttachmentPicker(onPicked: (String) -> Unit): () -> Unit
+class AttachmentPickers(
+    val gallery: () -> Unit,
+    val camera: () -> Unit,
+    val file: () -> Unit,
+)
+
+@androidx.compose.runtime.Composable
+expect fun rememberAttachmentPickers(onPicked: (String) -> Unit): AttachmentPickers
 
 /** base64 `data:` → ImageBitmap для миниатюр; null при любой ошибке. */
 expect fun decodeDataUrlBitmap(dataUrl: String?): androidx.compose.ui.graphics.ImageBitmap?

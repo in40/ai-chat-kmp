@@ -7,7 +7,9 @@ actual suspend fun prepareAttachment(uri: String, forcedMime: String?): PrepareR
     PrepareResult.Unsupported
 
 @Composable
-actual fun rememberAttachmentPicker(onPicked: (String) -> Unit): () -> Unit = {}
+@androidx.compose.runtime.Composable
+actual fun rememberAttachmentPickers(onPicked: (String) -> Unit): AttachmentPickers =
+    AttachmentPickers(gallery = {}, camera = {}, file = {})
 
 @OptIn(kotlin.io.encoding.ExperimentalEncodingApi::class)
 actual fun decodeDataUrlBitmap(dataUrl: String?): androidx.compose.ui.graphics.ImageBitmap? = runCatching {

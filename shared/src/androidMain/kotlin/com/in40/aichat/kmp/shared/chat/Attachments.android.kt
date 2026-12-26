@@ -7,6 +7,10 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import android.util.Base64
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.asImageBitmap
@@ -139,11 +143,40 @@ private fun displayName(context: Context, uri: Uri): String {
 
 /** Боевой пикер: OpenDocument на все MIME — тот же выбор, что скрепка в бою. */
 @Composable
-actual fun rememberAttachmentPicker(onPicked: (String) -> Unit): () -> Unit {
-    val launcher = rememberLauncherForActivityResult(
+actual fun rememberAttachmentPickers(onPicked: (String) -> Unit): AttachmentPickers {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val gallery = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia(),
+    ) { uri -> if (uri != null) onPicked(uri.toString()) }
+    var camUri by remember { mutableStateOf<android.net.Uri?>(null) }
+    val camera = rememberLauncherForActivityResult(
+        ActivityResultContracts.TakePicture(),
+    ) { ok -> val u = camUri; if (ok && u != null) onPicked(u.toString()) }
+    val file = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
     ) { uri -> if (uri != null) onPicked(uri.toString()) }
-    return { runCatching { launcher.launch(arrayOf("*/*")) } }
+    return AttachmentPickers(
+        gallery = {
+            runCatching {
+                gallery.launch(
+                    androidx.activity.result.PickVisualMediaRequest(
+                        ActivityResultContracts.PickVisualMedia.ImageOnly,
+                    ),
+                )
+            }
+        },
+        camera = {
+            runCatching {
+                val f = java.io.File(ctx.cacheDir, "photo_${'$'}{System.currentTimeMillis()}.jpg")
+                val u = androidx.core.content.FileProvider.getUriForFile(
+                    ctx, ctx.packageName + ".fileprovider", f,
+                )
+                camUri = u
+                camera.launch(u)
+            }
+        },
+        file = { runCatching { file.launch(arrayOf("*/*")) } },
+    )
 }
 
 actual fun decodeDataUrlBitmap(dataUrl: String?): androidx.compose.ui.graphics.ImageBitmap? = runCatching {

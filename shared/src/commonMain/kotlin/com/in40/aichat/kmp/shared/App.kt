@@ -107,6 +107,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Public
 import com.in40.aichat.kmp.shared.chat.Attachment
 import androidx.compose.ui.graphics.Color
@@ -125,7 +127,7 @@ import com.in40.aichat.kmp.shared.chat.ChatController
 import com.in40.aichat.kmp.shared.chat.PendingAttachment
 import com.in40.aichat.kmp.shared.chat.PrepareResult
 import com.in40.aichat.kmp.shared.chat.prepareAttachment
-import com.in40.aichat.kmp.shared.chat.rememberAttachmentPicker
+import com.in40.aichat.kmp.shared.chat.rememberAttachmentPickers
 import com.in40.aichat.kmp.shared.net.Role
 import com.in40.aichat.kmp.shared.settings.AppSettings
 import com.in40.aichat.kmp.shared.settings.SettingsRepository
@@ -215,6 +217,7 @@ private fun ChatScreen(
     var recording by remember { mutableStateOf(false) }
     var transcribing by remember { mutableStateOf(false) }
     var templatesOpen by remember { mutableStateOf(false) }
+    var attachSheet by remember { mutableStateOf(false) }
     var autoRunRaw by remember { mutableStateOf<String?>(null) }
     var autoInputs by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var autoHtmlShow by remember { mutableStateOf(false) }
@@ -251,7 +254,7 @@ private fun ChatScreen(
     var renameTarget by remember { mutableStateOf<String?>(null) }
     var deleteTarget by remember { mutableStateOf<String?>(null) }
     var renameText by remember { mutableStateOf("") }
-    val pickAttachment = rememberAttachmentPicker { uri ->
+    val attach = rememberAttachmentPickers { uri ->
         scope.launch {
             when (val r = prepareAttachment(uri)) {
                 is PrepareResult.Ready -> staged = staged + r.pending
@@ -572,7 +575,7 @@ private fun ChatScreen(
                         staged = emptyList(); input = ""; focus.clearFocus()
                     },
                     onStop = { chat.stopStreaming() },
-                    onAttach = { pickAttachment() },
+                    onAttach = { attachSheet = true },
                     attachments = staged,
                     onRemoveAttachment = { id -> staged = staged.filterNot { it.id == id } },
                     onMic = ::doMic,
@@ -745,6 +748,17 @@ private fun ChatScreen(
     }
     if (autoHtmlShow) autoHtml?.let { (t, h) ->
         HtmlViewerDialog(title = t, html = h, onDismiss = { autoHtmlShow = false })
+    }
+
+    if (attachSheet) {
+        // Паттерн ChatGPT/Claude: скрепка открывает нижний лист с источниками вложения.
+        androidx.compose.material3.ModalBottomSheet(onDismissRequest = { attachSheet = false }) {
+            Column(Modifier.padding(bottom = 24.dp)) {
+                AttachOption(Icons.Filled.Image, "Фото из галереи") { attachSheet = false; attach.gallery() }
+                AttachOption(Icons.Filled.PhotoCamera, "Снять на камеру") { attachSheet = false; attach.camera() }
+                AttachOption(Icons.Filled.AttachFile, "Приложить файл") { attachSheet = false; attach.file() }
+            }
+        }
     }
 
     if (templatesOpen) {
@@ -949,6 +963,19 @@ private fun EmptyState(
                     color = MaterialTheme.colorScheme.primary)
             }
         }
+    }
+}
+
+@Composable
+private fun AttachOption(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick)
+            .padding(horizontal = 20.dp, vertical = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
+        Spacer(Modifier.width(16.dp))
+        Text(label, style = MaterialTheme.typography.bodyLarge)
     }
 }
 
