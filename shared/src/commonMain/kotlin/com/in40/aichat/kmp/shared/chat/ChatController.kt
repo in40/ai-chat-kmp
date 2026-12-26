@@ -53,7 +53,8 @@ class ChatController(
     )
 
     /** Идентификатор сессии Langflow (постоянный на запуск приложения). */
-    private val session: String = "kmp-" + kotlinx.datetime.Clock.System.now().toEpochMilliseconds()
+    /** Сессия Langflow = id диалога: память флоу изолирована per-dialog, а не на всё приложение. */
+    private fun lfSession(sid: String): String = "kmp-" + sid
 
     // --- диалоги (сессии) -------------------------------------------------------
 
@@ -373,7 +374,7 @@ class ChatController(
                 }) else put("q", question)
                 put("tools", kotlinx.serialization.json.buildJsonArray { })
             }.toString(),
-            session, tunnel = mam.tunnelClient(),
+            lfSession(_dialog.value), tunnel = mam.tunnelClient(),
         )
 
     /** Резервный запрос на 35B (chat122b), если основная внешняя модель недоступна. */
@@ -575,6 +576,20 @@ class ChatController(
                     ))
                 }
             }
+            // Бюджет контекста: последние 16 сообщений, каждое ≤4000, суммарно ≤40000 симв.
+            // (дайджесты на десятки килосимов иначе вытесняют весь диалог из окна модели).
+            msgs = run {
+                val kept = ArrayList<ChatMessage>()
+                var total = 0
+                for (m in msgs.drop(1).takeLast(16).asReversed()) {
+                    val c = if (m.content.length > 4000) m.content.take(4000) + "…" else m.content
+                    if (total + c.length > 40000) break
+                    total += c.length
+                    kept.add(m.copy(content = c))
+                }
+                AppLog.add("send: история ${'$'}{kept.size} сообщ., ~${'$'}total симв.")
+                listOf(msgs.first()) + kept.asReversed()
+            }
             val mcp = McpToolClient(s.mcpUrl, s.mcpKey)
             val epa = EpaClient(
                 mam,
@@ -611,7 +626,7 @@ class ChatController(
                 }
                 runCatching {
                     IftFrontendTools(LangflowClient(), dispatcher).run(
-                        s.langflowUrl, langflowKeyFor(s), s.langflowFlowId, session,
+                        s.langflowUrl, langflowKeyFor(s), s.langflowFlowId, lfSession(sid),
                         trimmed, toolDefs, { status -> _status.value = status },
                         files = msgs.lastOrNull { it.role == Role.USER }?.files.orEmpty(),
                         tunnel = tunnel,
