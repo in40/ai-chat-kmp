@@ -307,7 +307,7 @@ private fun ChatScreen(
         if (last.role == Role.USER && streaming && !streamBubble) {
             // Новый вопрос: в режимах 2–4 при наличии прежнего ответа прибиваем к верху.
             val hasPriorAnswer = messages.take(messages.lastIndex).any { it.role == Role.ASSISTANT }
-            if (hasPriorAnswer && mode != 1) {
+            if (mode == 5 || (hasPriorAnswer && mode != 1)) {
                 pinTop.value = true; following.value = false
                 listState.animateScrollToItem(messages.lastIndex, 0)
             } else {
