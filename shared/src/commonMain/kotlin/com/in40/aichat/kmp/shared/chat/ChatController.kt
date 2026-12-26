@@ -552,6 +552,11 @@ class ChatController(
             _streaming.value = true
             _streamingText.value = ""
             ttsHooks?.onStreamStart()
+            // Ответ копим локально и пишем в UI только пока открыт свой диалог:
+            // переключение/новый диалог во время генерации не должен переливать
+            // текст и историю в чужой диалог.
+            val answerBuf = StringBuilder()
+            val mine = { _dialog.value == sid }
             try {
             val s = settingsRepo.settings.value
             val mode = target ?: s.llmMode
@@ -612,8 +617,8 @@ class ChatController(
                         tunnel = tunnel,
                         system = s.systemPrompt,
                     )
-                }.onSuccess { _streamingText.value = it; ttsHooks?.onDelta(it) }
-                    .onFailure { _error.value = it.message }
+                }.onSuccess { if (mine()) { _streamingText.value = it }; ttsHooks?.onDelta(it) }
+                    .onFailure { if (mine()) _error.value = it.message }
             } else {
                 AppLog.add("send → внешняя модель ${s.baseUrl} model=${s.model}")
                 var round = 0
@@ -635,20 +640,21 @@ class ChatController(
                     ).collect { event ->
                         when (event) {
                             is ChatEvent.Content -> {
-                                _streamingText.update { it + event.text }
+                                answerBuf.append(event.text)
+                                if (mine()) _streamingText.update { it + event.text }
                                 ttsHooks?.onDelta(event.text)
                             }
                             is ChatEvent.Reasoning -> Unit
                             is ChatEvent.ToolCallReady -> calls.add(event.call)
                             ChatEvent.Done -> Unit
-                            is ChatEvent.Failed -> _error.value = event.message
+                            is ChatEvent.Failed -> if (mine()) _error.value = event.message
                         }
                     }
                     if (calls.isEmpty() || _error.value != null) break
                     // Модель вызвала инструменты: отдаём ей результаты и спрашиваем снова.
-                    msgs += ChatMessage(Role.ASSISTANT, _streamingText.value, toolCalls = calls)
+                    msgs += ChatMessage(Role.ASSISTANT, answerBuf.toString(), toolCalls = calls)
                     for (call in calls) {
-                        _status.value = "Инструмент: ${call.name}…"
+                        if (mine()) _status.value = "Инструмент: ${call.name}…"
                         val result = runCatching {
                             kotlinx.coroutines.withTimeout(60_000) {
                                 dispatcher.execute(call.name, call.arguments)
@@ -656,10 +662,10 @@ class ChatController(
                         }.getOrElse { e -> "Ошибка инструмента ${call.name}: ${e.message}" }
                         msgs += ChatMessage(Role.TOOL, result, toolCallId = call.id)
                     }
-                    _status.value = null
+                    if (mine()) _status.value = null
                 }
             }
-            var answer = _streamingText.value
+            var answer = answerBuf.toString()
             if (answer.isNotEmpty()) answer += dispatcher.sourcesMd()
             if (answer.isBlank() && _error.value == null) {
                 _error.value = if (mode == "flow") "Флоу вернул пустой ответ"
@@ -668,17 +674,19 @@ class ChatController(
             ttsHooks?.onStreamEnd()
             if (answer.isNotEmpty()) {
                 val assistantId = chatRepo.insertAndId(sid, Role.ASSISTANT, answer)
-                _messages.update { it + UiMessage(assistantId, Role.ASSISTANT, answer) }
+                if (mine()) _messages.update { it + UiMessage(assistantId, Role.ASSISTANT, answer) }
             }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _error.value = e.message ?: e.javaClass.simpleName
+                if (mine()) _error.value = e.message ?: e.javaClass.simpleName
             } finally {
                 activeDispatcher = null
-                _streamingText.value = ""
-                _status.value = null
-                _streaming.value = false
+                if (mine()) {
+                    _streamingText.value = ""
+                    _status.value = null
+                    _streaming.value = false
+                }
             }
         }
     }
