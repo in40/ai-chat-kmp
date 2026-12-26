@@ -1525,6 +1525,7 @@ private fun SettingsScreen(
             "Речь" to @Composable {
             Text("Речь", style = MaterialTheme.typography.titleSmall)
             switchRow("STT через flow (langflow2)", saved.sttUseFlow) { v -> upd { it.copy(sttUseFlow = v) } }
+            switchRow("Голос — сразу отправлять", saved.sttAutoSend) { v -> upd { it.copy(sttAutoSend = v) } }
             pick("Голос:", listOf(
                 (if (saved.ttsVoice == "irina") "Ирина ✓" else "Ирина") to { upd { it.copy(ttsVoice = "irina") } },
                 (if (saved.ttsVoice == "dmitri") "Дмитрий ✓" else "Дмитрий") to { upd { it.copy(ttsVoice = "dmitri") } },
@@ -1609,7 +1610,6 @@ private fun SettingsScreen(
                 FilterChip(saved.composerLayout == "chip_top", { upd { it.copy(composerLayout = "chip_top") } },
                     { Text("Пилюля") })
             }
-            switchRow("Голос — сразу отправлять", saved.sttAutoSend) { v -> upd { it.copy(sttAutoSend = v) } }
 
             },
             "Логи" to @Composable {
