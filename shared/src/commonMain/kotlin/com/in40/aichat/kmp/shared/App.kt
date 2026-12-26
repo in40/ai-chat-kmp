@@ -1122,20 +1122,19 @@ private fun MessageRow(
         if (message.id != null) {
             val tint = MaterialTheme.colorScheme.outline
             if (isUser) {
-                // Под вопросом: копировать (всегда слева), ✎ переслать, удалить (всегда справа).
+                // Под вопросом: удалить (слева), ✎ переслать, копировать (справа, под пальцем).
                 Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    ActionIcon(Icons.Filled.DeleteOutline, "Удалить", tint, onDelete)
+                    ActionIcon(Icons.Filled.Edit, "Редактировать и отправить", tint, onEdit)
                     ActionIcon(Icons.Filled.ContentCopy, "Копировать", tint) {
                         clipboard.setText(AnnotatedString(message.content))
                     }
-                    ActionIcon(Icons.Filled.Edit, "Редактировать и отправить", tint, onEdit)
-                    ActionIcon(Icons.Filled.DeleteOutline, "Удалить", tint, onDelete)
                 }
             } else {
-                // Под ответом: копировать, ⟳ перегенерировать, озвучка, 👍/👎, ⑂ форк, удалить.
+                // Под ответом: удалить (слева), ⟳ перегенерировать, озвучка, 👍/👎, ⑂ форк,
+                // копировать (справа — самое частое, под пальцем правой руки).
                 Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                    ActionIcon(Icons.Filled.ContentCopy, "Копировать", tint) {
-                        clipboard.setText(AnnotatedString(message.content))
-                    }
+                    ActionIcon(Icons.Filled.DeleteOutline, "Удалить", tint, onDelete)
                     ActionIcon(Icons.Filled.Refresh, "Перегенерировать", tint, onRetry)
                     if (ttsAvailable) {
                         ActionIcon(
@@ -1156,7 +1155,9 @@ private fun MessageRow(
                         if (message.rating == -1L) MaterialTheme.colorScheme.error else tint,
                     ) { onRate(-1) }
                     ActionIcon(Icons.Filled.CallSplit, "Продолжить в новом диалоге", tint, onFork)
-                    ActionIcon(Icons.Filled.DeleteOutline, "Удалить", tint, onDelete)
+                    ActionIcon(Icons.Filled.ContentCopy, "Копировать", tint) {
+                        clipboard.setText(AnnotatedString(message.content))
+                    }
                 }
             }
         }
