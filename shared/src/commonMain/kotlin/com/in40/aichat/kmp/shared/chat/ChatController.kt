@@ -83,6 +83,13 @@ class ChatController(
         _dialog.value = id
         _messages.value = chatRepo.history(id).map { UiMessage(it.id, it.role, it.content, it.rating, Attachment.decode(it.attachments)) }
         slotCacheKey = ""
+        if (jobSid == id && liveSid == id) {
+            _streaming.value = true
+            _streamingText.value = liveBuf?.toString().orEmpty()
+        } else {
+            _streaming.value = false
+            _streamingText.value = ""
+        }
     }
 
     fun newDialog() {
@@ -529,6 +536,10 @@ class ChatController(
     /** Диалог-владелец текущего job: ⏹ и UI-обновления только для него. */
     private var jobSid: String? = null
 
+    /** Буфер недопечатанного текста активного чата: возвращение в диалог допечатывает его. */
+    private var liveBuf: StringBuilder? = null
+    private var liveSid: String? = null
+
     fun send(
         text: String,
         scope: CoroutineScope,
@@ -557,6 +568,8 @@ class ChatController(
             // переключение/новый диалог во время генерации не должен переливать
             // текст и историю в чужой диалог.
             val answerBuf = StringBuilder()
+            liveBuf = answerBuf
+            liveSid = sid
             val mine = { _dialog.value == sid }
             try {
             val s = settingsRepo.settings.value
@@ -656,7 +669,7 @@ class ChatController(
                         when (event) {
                             is ChatEvent.Content -> {
                                 answerBuf.append(event.text)
-                                if (mine()) _streamingText.update { it + event.text }
+                                if (mine()) _streamingText.value = answerBuf.toString()
                                 ttsHooks?.onDelta(event.text)
                             }
                             is ChatEvent.Reasoning -> Unit
@@ -697,6 +710,7 @@ class ChatController(
                 if (mine()) _error.value = e.message ?: e.javaClass.simpleName
             } finally {
                 activeDispatcher = null
+                if (liveSid == sid) { liveSid = null; liveBuf = null }
                 if (mine()) {
                     _streamingText.value = ""
                     _status.value = null
