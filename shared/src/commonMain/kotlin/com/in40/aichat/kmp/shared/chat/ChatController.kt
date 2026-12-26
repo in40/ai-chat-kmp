@@ -628,6 +628,19 @@ class ChatController(
             val epaReady = s.epaBase.isNotBlank() && s.epaApi.isNotBlank() &&
                 s.mamLogin.isNotBlank() && s.mamPassword.isNotBlank()
             val toolDefs = ToolRegistry.forSettings(s.searchEnabled, epaReady || mam.available) + automationTools()
+            // Страховка: модель не всегда зовёт photos_search (особенно резервная 122b).
+            // На явную просьбу о фото ищем сами — блок [[ФОТО]] приложится к ответу.
+            if (s.searchEnabled && Regex("(?i)фото|картинк|изображ").containsMatchIn(trimmed)) {
+                _status.value = "ищем фото…"
+                val q = trimmed
+                    .replace(Regex("(?i)найди|найти|покажи|ищи|погугли|пожалуйста"), " ")
+                    .replace(Regex("\\s+"), " ").trim()
+                    .filterNot { it == '"' || it == '\\' }.ifEmpty { trimmed }
+                AppLog.add("photos: принудительный поиск по реплике «${'$'}{q.take(40)}»")
+                runCatching {
+                    dispatcher.execute(ToolDispatcher.TOOL_PHOTOS, "{\"query\":\"$q\",\"count\":\"4\"}")
+                }
+            }
             if (mode == "flow") {
                 // ИФТ: Frontend Tools поверх Langflow-флоу (tool-цикл ≤5 раундов).
                 // Внутренний контур требует тоннеля WorksPad — боевой Transport.
