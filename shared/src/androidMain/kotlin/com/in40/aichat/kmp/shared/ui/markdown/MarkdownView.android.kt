@@ -63,7 +63,12 @@ actual fun MarkdownView(
     Column(modifier = modifier.fillMaxWidth()) {
         segments.forEach { segment ->
             when (segment) {
-                is MdSegment.Prose -> MarkdownProse(segment.text, textColor, bodySizeSp, selectable = !streaming)
+                is MdSegment.Prose -> for (part in splitTables(segment.text)) when (part) {
+                    // Таблицы — Compose'ом: у Markwon ячейки рисуются спаном,
+                    // ссылки в них не кликабельны.
+                    is ProsePart.Text -> MarkdownProse(part.text, textColor, bodySizeSp, selectable = !streaming)
+                    is ProsePart.Table -> MarkdownTableBlock(part.header, part.rows, textColor)
+                }
                 is MdSegment.Code -> CodeBlock(
                     language = segment.language,
                     code = segment.code,
