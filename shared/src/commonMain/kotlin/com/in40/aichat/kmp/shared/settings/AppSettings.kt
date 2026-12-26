@@ -52,6 +52,8 @@ data class AppSettings(
     val composerLayout: String = "chip_top",
     /** Распознанный голос сразу отправлять, не вставляя в поле. */
     val sttAutoSend: Boolean = false,
+    /** Watchdog тоннеля WorksPad: health-check и автопереподключение. */
+    val mamWatchdog: Boolean = true,
     /** Библиотека сценариев-шаблонов (редактируется в настройках). */
     val promptTemplates: List<String> = SettingsDefaults.DEFAULT_PROMPT_TEMPLATES,
     /** Пользовательские автоматизации: JSON-планы (AutomationCodec). */
@@ -296,6 +298,7 @@ class SettingsRepository(private val store: SettingsStore) {
             "settings.answerScrollMode" to settings.answerScrollMode.toString(),
             "settings.composerLayout" to settings.composerLayout,
             "settings.sttAutoSend" to b(settings.sttAutoSend),
+            "settings.mamWatchdog" to b(settings.mamWatchdog),
             "settings.promptTemplates" to settings.promptTemplates.joinToString("\n"),
             "settings.automations" to settings.automations.joinToString("\n"),
             "settings.llmMode" to settings.llmMode,
@@ -374,6 +377,7 @@ class SettingsRepository(private val store: SettingsStore) {
             answerScrollMode = i("settings.answerScrollMode", 1),
             composerLayout = s("settings.composerLayout", "chip_top"),
             sttAutoSend = bl("settings.sttAutoSend", false),
+            mamWatchdog = bl("settings.mamWatchdog", true),
             promptTemplates = store.getString("settings.promptTemplates")
                 ?.split('\n')?.filter { it.isNotBlank() }
                 ?: SettingsDefaults.DEFAULT_PROMPT_TEMPLATES,

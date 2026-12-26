@@ -25,8 +25,10 @@ class MamLink(private val mam: MamBridge, private val creds: () -> AppSettings) 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var started = false
 
-    /** Немедленная внеочередная попытка (кнопка в настройках). */
-    fun kick() { kickFlow.value++ }
+    /** Немедленная внеочередная попытка (кнопка в настройках), работает и с выключенным watchdog. */
+    fun kick() { force = true; kickFlow.value++ }
+
+    @Volatile private var force = false
 
     fun start() {
         if (started) return
@@ -34,6 +36,14 @@ class MamLink(private val mam: MamBridge, private val creds: () -> AppSettings) 
         scope.launch {
             var backoff = 3_000L
             while (true) {
+                val cfg = creds()
+                if (!cfg.mamWatchdog && !force) {
+                    // Наблюдение выключено: состояние показываем честное,
+                    // но сами ничего не переподключаем (кроме ручного kick).
+                    set(if (mam.isConnected()) LinkState.ONLINE else LinkState.OFFLINE)
+                    nap(3_000); continue
+                }
+                force = false
                 if (!mam.available) {
                     set(LinkState.OFFLINE)
                     nap(60_000); continue
@@ -44,7 +54,7 @@ class MamLink(private val mam: MamBridge, private val creds: () -> AppSettings) 
                     nap(15_000); continue
                 }
                 set(LinkState.CONNECTING)
-                val s = creds()
+                val s = cfg
                 val ok = runCatching {
                     mam.connect(s.mamLogin, s.mamPassword, s.mamServer, s.mamClientId)
                 }.getOrDefault(false)

@@ -1334,6 +1334,9 @@ private fun SettingsScreen(
                 Text(label, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
                 TextButton(onClick = { link.kick() }) { Text("Переподключить") }
             }
+            switchRow("Watchdog тоннеля (автопереподключение)", saved.mamWatchdog) {
+                v -> upd { it.copy(mamWatchdog = v) }
+            }
             field("Сервер", saved.mamServer) { v -> upd { s -> s.copy(mamServer = v) } }
             field("ClientID", saved.mamClientId) { v -> upd { s -> s.copy(mamClientId = v) } }
             field("Логин", saved.mamLogin) { v -> upd { s -> s.copy(mamLogin = v) } }
