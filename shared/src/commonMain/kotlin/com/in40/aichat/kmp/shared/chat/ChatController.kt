@@ -600,7 +600,9 @@ class ChatController(
                     total += c.length
                     kept.add(m.copy(content = c))
                 }
-                AppLog.add("send: история ${'$'}{kept.size} сообщ., ~${'$'}total симв.")
+                AppLog.add("send: история " + kept.size + " сообщ. [" +
+                    kept.asReversed().joinToString("") { if (it.role == Role.USER) "Я" else "М" } +
+                    "] ~" + total + " симв.")
                 listOf(msgs.first()) + kept.asReversed()
             }
             val mcp = McpToolClient(s.mcpUrl, s.mcpKey)
