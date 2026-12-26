@@ -514,6 +514,10 @@ private fun ChatScreen(
                         }
                     },
                     actions = {
+                        // Как в ChatGPT/Claude: «новый чат» — карандаш в шапке, без шторки.
+                        IconButton(onClick = { if (chat.messages.value.isNotEmpty()) chat.newDialog() }) {
+                            Icon(Icons.Filled.Edit, "Новый диалог")
+                        }
                         IconButton(onClick = { shareText(chat.transcript()) }) {
                             Icon(Icons.Filled.Share, "Экспорт")
                         }
