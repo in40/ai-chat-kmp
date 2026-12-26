@@ -986,6 +986,20 @@ private fun EmptyState(
     }
 }
 
+/**
+ * Markwon не превращает голые URL в ссылки (нужен markdown-синтаксис).
+ * Для блоков источников оборачиваем каждую ссылку в [текст](url);
+ * уже оформленные [..](..) не трогаем.
+ */
+internal fun linkifyBareUrls(text: String): String {
+    val re = Regex("""(?<![\[(="'])(https?://[^\s<>()]+|www\.[^\s<>()]+)""")
+    return re.replace(text) { m ->
+        val u = m.value
+        val url = if (u.startsWith("www.")) "https://$u" else u
+        "[$u]($url)"
+    }
+}
+
 @Composable
 private fun AttachOption(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
     Row(
@@ -1127,8 +1141,7 @@ private fun MessageRow(
                                 color = MaterialTheme.colorScheme.primary)
                         }
                         if (srcOpen) MarkdownView(
-                            // MarkdownView = Markwon с Linkify: голые URL становятся кликабельными.
-                            markdown = src,
+                            markdown = linkifyBareUrls(src),
                             textColor = MaterialTheme.colorScheme.onSurfaceVariant,
                             onCopy = { clipboard.setText(AnnotatedString(it)) },
                         )
