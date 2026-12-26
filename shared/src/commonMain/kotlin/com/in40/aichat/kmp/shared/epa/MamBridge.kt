@@ -21,6 +21,12 @@ interface MamBridge {
      */
     fun tunnelClient(): io.ktor.client.HttpClient?
 
+    // --- для watchdog (MamLink): состояние и полная пересборка соединения -------
+    /** Авторизован и тоннель поднят. */
+    fun isConnected(): Boolean
+    /** Авторизация + старт прокси; true, если тоннель поднялся. */
+    suspend fun connect(login: String, password: String, server: String, clientId: String): Boolean
+
     // --- диагностика для экрана настроек (как боевые кнопки MAM) -----------------
     /** Авторизация в WorksPad по указанным данным; возвращает человекочитаемый итог. */
     suspend fun authenticateWith(login: String, password: String, server: String, clientId: String): String

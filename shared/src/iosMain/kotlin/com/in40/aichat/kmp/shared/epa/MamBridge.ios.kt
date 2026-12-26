@@ -17,6 +17,17 @@ private class SdkMamBridge : MamBridge {
     override val available get() = p?.isAvailable() == true
     private var client: HttpClient? = null
 
+    override fun isConnected(): Boolean = p?.isAvailable() == true
+
+    override suspend fun connect(
+        login: String, password: String, server: String, clientId: String,
+    ): Boolean {
+        val pr = p ?: return false
+        suspendCancellable { cb -> pr.authenticate(login, password, server, clientId, cb) }
+        suspendCancellable { cb -> pr.startProxy(cb) }
+        return pr.isAvailable()
+    }
+
     override suspend fun proxy(): Pair<String, Int>? =
         p?.proxyHostPort()?.split(":")?.let { it.size == 2 }.let {
             p?.proxyHostPort()?.split(":")?.let { h -> Pair(h[0], h[1].toInt()) }

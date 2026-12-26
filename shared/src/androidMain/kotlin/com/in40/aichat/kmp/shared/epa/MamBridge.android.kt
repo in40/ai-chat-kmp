@@ -94,6 +94,23 @@ private class AndroidMamBridge : MamBridge {
         }
     }
 
+    override fun isConnected(): Boolean =
+        client != null && authed && proxyHost.isNotEmpty() &&
+            runCatching { client?.getProxyManager()?.isProxyRunning() }.getOrNull() == true
+
+    override suspend fun connect(
+        login: String, password: String, server: String, clientId: String,
+    ): Boolean {
+        if (client == null) return false
+        if (authenticateWith(login, password, server, clientId) != "Авторизован") return false
+        // authenticateWith уже стартует прокси в onSuccess — ждём порт;
+        // если не поднялся (гонка/ошибка) — пробуем стартовать явно ещё раз.
+        repeat(25) { if (proxy() != null) return true; delay(200) }
+        runCatching { client?.getProxyManager()?.startProxy(proxyListener) }
+        repeat(15) { if (proxy() != null) return true; delay(200) }
+        return false
+    }
+
     override suspend fun proxy(): Pair<String, Int>? =
         if (proxyHost.isNotEmpty() && proxyPort > 0) proxyHost to proxyPort else null
 

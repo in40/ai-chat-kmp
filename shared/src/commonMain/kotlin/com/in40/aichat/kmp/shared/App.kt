@@ -125,6 +125,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import org.jetbrains.compose.resources.painterResource
+import com.in40.aichat.kmp.shared.epa.LinkState
+import com.in40.aichat.kmp.shared.epa.MamLink
 import com.in40.aichat.kmp.shared.chat.ChatController
 import com.in40.aichat.kmp.shared.chat.PendingAttachment
 import com.in40.aichat.kmp.shared.chat.PrepareResult
@@ -170,6 +172,7 @@ private class AppGraph(
     val mam: com.in40.aichat.kmp.shared.epa.MamBridge,
     val chat: ChatController,
     val tts: com.in40.aichat.kmp.shared.tts.Tts,
+    val mamLink: com.in40.aichat.kmp.shared.epa.MamLink,
 )
 
 private var appGraph: AppGraph? = null
@@ -190,18 +193,19 @@ fun App(buildStamp: String = "dev") {
         appGraph ?: run {
             val repo = SettingsRepository(platformSettingsStore())
             val mam = createMamBridge()
-            AppGraph(repo, mam, ChatController(repo, mamProvider = { mam }), createTts())
+            AppGraph(repo, mam, ChatController(repo, mamProvider = { mam }), createTts(), MamLink(mam) { repo.settings.value })
                 .also { appGraph = it }
         }
     }
     val settingsRepo = g.settingsRepo
     val saved by settingsRepo.settings.collectAsState()
     LaunchedEffect(Unit) { com.in40.aichat.kmp.shared.util.AppLog.add("старт: сборка $buildStamp") }
+    LaunchedEffect(Unit) { g.mamLink.start() }
     val dark = when (saved.themeMode) { 1 -> false; 2 -> true; else -> isSystemInDarkTheme() }
     AiChatTheme(darkTheme = dark) {
         var showSettings by remember { mutableStateOf(false) }
         if (showSettings) {
-            SettingsScreen(settingsRepo, buildStamp, g.mam) { showSettings = false }
+            SettingsScreen(settingsRepo, buildStamp, g.mam, g.mamLink) { showSettings = false }
         } else {
             ChatScreen(g.chat, g.tts, settingsRepo, onOpenSettings = { showSettings = true })
         }
@@ -1233,6 +1237,7 @@ private fun SettingsScreen(
     settingsRepo: SettingsRepository,
     buildStamp: String,
     mam: com.in40.aichat.kmp.shared.epa.MamBridge,
+    link: com.in40.aichat.kmp.shared.epa.MamLink,
     onBack: () -> Unit,
 ) {
     val saved by settingsRepo.settings.collectAsState()
@@ -1311,6 +1316,24 @@ private fun SettingsScreen(
         val sections: List<Pair<String, @Composable () -> Unit>> = listOf(
             "Подключение" to @Composable {
             Text("WorksPad MAM", style = MaterialTheme.typography.titleSmall)
+            // Индикатор watchdog: видно, соединены ли прямо сейчас, и ручная переподключалка.
+            val linkState by link.state.collectAsState()
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val (dot, label) = when (linkState) {
+                    LinkState.ONLINE -> MaterialTheme.colorScheme.primary to
+                        "Тоннель подключён, watchdog следит"
+                    LinkState.CONNECTING -> MaterialTheme.colorScheme.tertiary to
+                        "Подключение к тоннелю…"
+                    LinkState.OFFLINE -> MaterialTheme.colorScheme.error to
+                        "Тоннель не подключён — переподключаемся сами"
+                }
+                Box(Modifier.size(10.dp).clip(CircleShape).background(dot))
+                Text(label, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                TextButton(onClick = { link.kick() }) { Text("Переподключить") }
+            }
             field("Сервер", saved.mamServer) { v -> upd { s -> s.copy(mamServer = v) } }
             field("ClientID", saved.mamClientId) { v -> upd { s -> s.copy(mamClientId = v) } }
             field("Логин", saved.mamLogin) { v -> upd { s -> s.copy(mamLogin = v) } }
