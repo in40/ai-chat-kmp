@@ -134,6 +134,7 @@ import com.in40.aichat.kmp.shared.net.Role
 import com.in40.aichat.kmp.shared.settings.AppSettings
 import com.in40.aichat.kmp.shared.settings.SettingsRepository
 import com.in40.aichat.kmp.shared.settings.platformSettingsStore
+import com.in40.aichat.kmp.shared.stt.MicSession
 import com.in40.aichat.kmp.shared.stt.SttClient
 import com.in40.aichat.kmp.shared.stt.createRecorder
 import com.in40.aichat.kmp.shared.tts.Tts
@@ -216,8 +217,6 @@ private fun ChatScreen(
     var speakingContent by remember { mutableStateOf<String?>(null) }
     var autoSpeaking by remember { mutableStateOf(false) }
     var ttsLive by remember { mutableStateOf(false) }
-    var recording by remember { mutableStateOf(false) }
-    var transcribing by remember { mutableStateOf(false) }
     var templatesOpen by remember { mutableStateOf(false) }
     var attachSheet by remember { mutableStateOf(false) }
     var autoRunRaw by remember { mutableStateOf<String?>(null) }
@@ -245,7 +244,6 @@ private fun ChatScreen(
     fun stopTts() {
         tts.stop(); autoSpeaking = false; speakingContent = null; ttsLive = false
     }
-    val recorder = remember { createRecorder() }
     val sttClient = remember { SttClient() }
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
@@ -365,7 +363,7 @@ private fun ChatScreen(
     }
 
     val focus = LocalFocusManager.current
-    val sendEnabled = (input.isNotBlank() || staged.isNotEmpty()) && !streaming && !recording
+    val sendEnabled = (input.isNotBlank() || staged.isNotEmpty()) && !streaming && !MicSession.recording
     fun doSend() {
         // /НазваниеАвтоматизации: аргумент — детерминированный запуск без усмотрения модели.
         val m = Regex("^/([^:]+?)(?::\\s*(.*))?$").find(input.trim())
@@ -390,36 +388,22 @@ private fun ChatScreen(
         focus.clearFocus() // как в бою: после отправки клавиатура прячется
     }
     fun doMic() {
-        if (recording) {
-            recorder.cancel()
+        MicSession.start(settingsRepo.settings.value.voiceMaxSeconds) { wav ->
+            chat.sttTranscribe(wav)
+        }
+    }
+    // Распознанный текст мог дозреть и после поворота экрана (сессия живёт вне композиции).
+    LaunchedEffect(MicSession.result) {
+        val text = MicSession.result ?: return@LaunchedEffect
+        MicSession.result = null
+        val combined = (input + " " + text).trim()
+        if (settingsRepo.settings.value.sttAutoSend && !streaming) {
+            input = ""
+            // вложения из скрепки (фото/файлы) уходят вместе с диктовкой
+            chat.send(combined, scope, msgTarget, staged)
+            staged = emptyList()
         } else {
-            recording = true
-            scope.launch {
-                val wav = withContext(Dispatchers.Default) {
-                    recorder.record(settingsRepo.settings.value.voiceMaxSeconds)
-                }
-                recording = false
-                if (wav.isNotEmpty()) {
-                    transcribing = true
-                    runCatching {
-                        val s = settingsRepo.settings.value
-                        withContext(Dispatchers.IO) { chat.sttTranscribe(wav) }
-                    }.onSuccess { text ->
-                        if (text.isNotBlank()) {
-                            val combined = (input + " " + text).trim()
-                            if (settingsRepo.settings.value.sttAutoSend && !streaming) {
-                                input = ""
-                                // вложения из скрепки (фото/файлы) уходят вместе с диктовкой
-                                chat.send(combined, scope, msgTarget, staged)
-                                staged = emptyList()
-                            } else {
-                                input = combined
-                            }
-                        }
-                    }
-                    transcribing = false
-                }
-            }
+            input = combined
         }
     }
 
@@ -601,9 +585,9 @@ private fun ChatScreen(
                     attachments = staged,
                     onRemoveAttachment = { id -> staged = staged.filterNot { it.id == id } },
                     onMic = ::doMic,
-                    recording = recording,
-                    sttBusy = transcribing,
-                    micAvailable = recorder.available,
+                    recording = MicSession.recording,
+                    sttBusy = MicSession.transcribing,
+                    micAvailable = MicSession.recorder.available,
                     layout = settings.composerLayout,
                     sendToModel = msgTarget == "model",
                     onToggleTarget = {
