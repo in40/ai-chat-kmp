@@ -293,7 +293,7 @@ class ChatController(
             if (mine()) { _status.value = null; _streaming.value = false }
             val text = when (res) {
                 is com.in40.aichat.kmp.shared.automation.AutomationExecutor.Result.Html ->
-                    res.md + dispatcher.sourcesMd()
+                    res.md + dispatcher.photosMd() + dispatcher.sourcesMd()
                 is com.in40.aichat.kmp.shared.automation.AutomationExecutor.Result.Text -> res.text
                 is com.in40.aichat.kmp.shared.automation.AutomationExecutor.Result.Failed ->
                     "Сбой «${plan.title}» на шаге ${res.stepId}: ${res.message}"
@@ -483,7 +483,7 @@ class ChatController(
                 onProgress = { if (mine()) _autoStatus.value = it },
             )
             val res = exec.run(plan, inputs, mapOf("slx" to (_slotInfo.value["slx"]?.takeIf { it.isNotBlank() } ?: s.epaSlx))).let {
-                if (it is com.in40.aichat.kmp.shared.automation.AutomationExecutor.Result.Html) it.copy(md = it.md + dispatcher.sourcesMd()) else it
+                if (it is com.in40.aichat.kmp.shared.automation.AutomationExecutor.Result.Html) it.copy(md = it.md + dispatcher.photosMd() + dispatcher.sourcesMd()) else it
             }
             if (mine()) {
                 _autoStatus.value = null
@@ -504,6 +504,7 @@ class ChatController(
 - get_client_data(аргумент slxId) — карточка клиента ИФТ;
 - internet_search(аргументы query, count) — поиск в интернете;
 - news_digest(аргументы query, count) — поиск + текст найденных страниц (для дайджестов);
+- photos_search(аргументы query, count) — поиск фото в интернете, возвращает прямые ссылки на картинки;
 - top_clients(аргумент count) — новости за сутки → TOP-N компаний → slxId → карточки ИФТ;
 - get_current_datetime() — текущие дата и время.
 Ответь СТРОГО одним JSON без пояснений по схеме:
@@ -696,7 +697,7 @@ class ChatController(
                 }
             }
             var answer = answerBuf.toString()
-            if (answer.isNotEmpty()) answer += dispatcher.sourcesMd()
+            if (answer.isNotEmpty()) answer += dispatcher.photosMd() + dispatcher.sourcesMd()
             if (answer.isBlank() && _error.value == null) {
                 _error.value = if (mode == "flow") "Флоу вернул пустой ответ"
                 else "Модель вернула пустой ответ (HTTP 200, 0 символов)"

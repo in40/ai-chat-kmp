@@ -40,6 +40,15 @@ object ToolRegistry {
         parametersJson = """{"type":"object","properties":{"query":{"type":"string","description":"тема дайджеста"},"count":{"type":"integer","description":"сколько страниц прочитать, 1-6"}},"required":["query"]}""",
     )
 
+    private val PHOTOS = ToolDef(
+        name = ToolDispatcher.TOOL_PHOTOS,
+        description = "Ищет в интернете фотографии по запросу и возвращает прямые ссылки на " +
+            "картинки (обложки найденных страниц). Вызывай на просьбы «найди фото/картинки/" +
+            "изображения …» — приложение покажет эти ссылки пользователю картинками. " +
+            "В финальном ответе перечисли найденные ссылки списком.",
+        parametersJson = """{"type":"object","properties":{"query":{"type":"string","description":"объект съёмки, например «хорёк»"},"count":{"type":"integer","description":"сколько картинок, 1-6"}},"required":["query"]}""",
+    )
+
     private val TOP_CLIENTS = ToolDef(
         name = ToolDispatcher.TOOL_TOP_CLIENTS,
         description = "Кто на слуху: ищет новости за последние 24 часа, выделяет N самых упоминаемых " +
@@ -49,7 +58,7 @@ object ToolRegistry {
     )
 
     /** Наружный режим (без MAM-контейнера): только интернет-инструменты. */
-    val WEB_ONLY: List<ToolDef> = listOf(SEARCH, NEWS_DIGEST, TOP_CLIENTS, DATE)
+    val WEB_ONLY: List<ToolDef> = listOf(SEARCH, NEWS_DIGEST, TOP_CLIENTS, PHOTOS, DATE)
 
     /** Набор инструментов по настройкам: поиск опционален, EPA — по боевому критерию: заполненные поля (не факт авторизации MAM). */
     fun forSettings(searchEnabled: Boolean, epaAvailable: Boolean): List<ToolDef> = buildList {

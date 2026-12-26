@@ -1058,6 +1058,7 @@ private fun MessageRow(
     val isUser = message.role == Role.USER
     val clipboard = LocalClipboardManager.current
     var viewerIdx by remember { mutableStateOf(-1) }
+    var photoViewer by remember { mutableStateOf(-1) }
     Column(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = if (isUser) Alignment.End else Alignment.Start,
@@ -1126,7 +1127,11 @@ private fun MessageRow(
                 }
                 else {
                     // Блок источников (EPA/инструменты/интернет) — сворачиваемым катом после ответа.
-                    val body = message.content.substringBefore("\n\n[[ИСТОЧНИКИ]]")
+                    val body = message.content
+                        .substringBefore("\n\n[[ФОТО]]").substringBefore("\n\n[[ИСТОЧНИКИ]]")
+                    val photoUrls = message.content.substringAfter("\n\n[[ФОТО]]", "")
+                        .substringBefore("\n\n[[ИСТОЧНИКИ]]").lines()
+                        .map { it.trim() }.filter { it.startsWith("http") }
                     val src = message.content.substringAfter("\n\n[[ИСТОЧНИКИ]]", "").trim()
                         .takeIf { it.isNotEmpty() }
                     if (body.isNotBlank()) MarkdownView(
@@ -1134,6 +1139,21 @@ private fun MessageRow(
                         textColor = MaterialTheme.colorScheme.onSurface,
                         onCopy = { clipboard.setText(AnnotatedString(it)) },
                     )
+                    if (photoUrls.isNotEmpty()) {
+                        // Обложки из photos_search: миниатюры качаются по URL, тап — вьюер.
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.padding(top = 6.dp),
+                        ) {
+                            photoUrls.forEachIndexed { i, u ->
+                                com.in40.aichat.kmp.shared.ui.RemoteImage(
+                                    url = u, maxSide = 320,
+                                    modifier = Modifier.size(96.dp).clip(RoundedCornerShape(12.dp))
+                                        .clickable { photoViewer = i },
+                                )
+                            }
+                        }
+                    }
                     if (src != null) {
                         var srcOpen by remember(message.id) { mutableStateOf(false) }
                         TextButton(onClick = { srcOpen = !srcOpen }) {
@@ -1233,6 +1253,47 @@ private fun MessageRow(
                     ) {
                         Text(
                             "${'$'}{pager.currentPage + 1} / ${'$'}{viewerImgs.size}",
+                            color = Color.White,
+                            style = MaterialTheme.typography.labelLarge,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+    val answerPhotos = message.content.substringAfter("\n\n[[ФОТО]]", "")
+        .substringBefore("\n\n[[ИСТОЧНИКИ]]").lines()
+        .map { it.trim() }.filter { it.startsWith("http") }
+    if (photoViewer in answerPhotos.indices) {
+        val pager = androidx.compose.foundation.pager.rememberPagerState(initialPage = photoViewer) {
+            answerPhotos.size
+        }
+        Dialog(
+            onDismissRequest = { photoViewer = -1 },
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+            Box(
+                Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.92f))
+                    .clickable { photoViewer = -1 },
+            ) {
+                androidx.compose.foundation.pager.HorizontalPager(state = pager, modifier = Modifier.fillMaxSize()) { page ->
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        com.in40.aichat.kmp.shared.ui.RemoteImage(
+                            url = answerPhotos[page],
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxSize().padding(8.dp),
+                        )
+                    }
+                }
+                if (answerPhotos.size > 1) {
+                    Surface(
+                        Modifier.align(Alignment.TopCenter).padding(12.dp),
+                        shape = CircleShape,
+                        color = Color.Black.copy(alpha = 0.55f),
+                    ) {
+                        Text(
+                            "${'$'}{pager.currentPage + 1} / ${'$'}{answerPhotos.size}",
                             color = Color.White,
                             style = MaterialTheme.typography.labelLarge,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),

@@ -28,6 +28,9 @@ class ToolDispatcher(
     private val llmCall: (suspend (sys: String, prompt: String) -> String)? = null,
 ) {
 
+    /** Прямые ссылки на картинки, найденные photos_search — показываются блоком [[ФОТО]]. */
+    val photos = mutableListOf<String>()
+
     /** Источники текущего запроса (API/инструменты/интернет) — показываются под ответом. */
     val sources = mutableListOf<String>()
 
@@ -44,6 +47,7 @@ class ToolDispatcher(
             TOOL_DATE -> com.in40.aichat.kmp.shared.net.nowLine() // боевой DateTool — локально, не MCP
             TOOL_NEWS_DIGEST -> newsDigest(argumentsJson)
             TOOL_TOP_CLIENTS -> topClients(argumentsJson)
+            TOOL_PHOTOS -> photosSearch(argumentsJson)
             else -> mcp.execute(name, argumentsJson)
         }
         recordSource(name, argumentsJson, out)
@@ -69,6 +73,47 @@ class ToolDispatcher(
         }
         if (line !in sources) sources += line
     }
+
+    /** «Найди фото X»: веб-поиск → страницы → og:image обложек → прямые ссылки на картинки. */
+    private suspend fun photosSearch(argumentsJson: String): String {
+        val q = arg(argumentsJson, "query") ?: return "photos_search: не указан query"
+        val n = arg(argumentsJson, "count")?.toIntOrNull()?.coerceIn(1, 6) ?: 4
+        val search = runCatching { mcp.search("$q фото", n + 4) }
+            .getOrElse { return "photos_search: поиск недоступен: ${'$'}{it.message?.take(60)}" }
+        val pages = digestUrlRe.findAll(search).map { it.value }.distinct().take(n + 4).toList()
+        val found = ArrayList<String>()
+        for (u in pages) {
+            if (found.size >= n) break
+            val html = runCatching {
+                http.get(u) { header("User-Agent", "Mozilla/5.0 (X11; Linux x86_64)") }
+                    .bodyAsText().take(150_000)
+            }.getOrNull() ?: continue
+            ogImage(html, u)?.let { if (it !in found) found += it }
+        }
+        if (found.isEmpty()) return "photos_search: по запросу «$q» картинок не нашлось"
+        photos += found
+        return "Найдены фото — прямые ссылки на изображения (приложение покажет их картинками):\n" +
+            found.joinToString("\n") { "- $it" }
+    }
+
+    /** og:image / twitter:image из HTML, приведённый к абсолютному http-URL. */
+    private fun ogImage(html: String, base: String): String? {
+        val tag = Regex("""(?is)<meta[^>]+(?:property|name)\s*=\s*["'](?:og:image|twitter:image)["'][^>]*>""")
+            .find(html)?.value ?: return null
+        val c = Regex("""(?i)content\s*=\s*["']([^"']+)["']""").find(tag)?.groupValues?.get(1) ?: return null
+        val url = when {
+            c.startsWith("http://") || c.startsWith("https://") -> c
+            c.startsWith("//") -> "https:" + c
+            c.startsWith("/") ->
+                Regex("^(https?://[^/]+)").find(base)?.groupValues?.get(1)?.plus(c) ?: return null
+            else -> return null
+        }
+        return if (url.startsWith("http")) url else null
+    }
+
+    /** Блок картинок для ответа — как [[ИСТОЧНИКИ]], своим маркером. */
+    fun photosMd(): String =
+        if (photos.isEmpty()) "" else "\n\n[[ФОТО]]\n" + photos.distinct().take(6).joinToString("\n")
 
     fun sourcesMd(): String =
         if (sources.isEmpty()) "" else "\n\n[[ИСТОЧНИКИ]]\n" + sources.joinToString("\n") { "- $it" }
@@ -303,5 +348,6 @@ class ToolDispatcher(
         const val TOOL_EPA_SEARCH = "search_companies"
         const val TOOL_NEWS_DIGEST = "news_digest"
         const val TOOL_TOP_CLIENTS = "top_clients"
+        const val TOOL_PHOTOS = "photos_search"
     }
 }
