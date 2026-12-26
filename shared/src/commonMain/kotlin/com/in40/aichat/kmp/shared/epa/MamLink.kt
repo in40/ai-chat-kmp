@@ -44,10 +44,9 @@ class MamLink(private val mam: MamBridge, private val creds: () -> AppSettings) 
                     nap(3_000); continue
                 }
                 force = false
-                if (!mam.available) {
-                    set(LinkState.OFFLINE)
-                    nap(60_000); continue
-                }
+                // Не фильтруем по mam.available: он включает «уже авторизован»,
+                // а наша задача — именно авторизовать. connect() сам вернёт false,
+                // если SDK не доступен (неуправляемое устройство).
                 if (mam.isConnected()) {
                     backoff = 3_000L
                     set(LinkState.ONLINE)
