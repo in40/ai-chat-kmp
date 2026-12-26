@@ -407,7 +407,9 @@ private fun ChatScreen(
                             val combined = (input + " " + text).trim()
                             if (settingsRepo.settings.value.sttAutoSend && !streaming) {
                                 input = ""
-                                chat.send(combined, scope, msgTarget) // STT — в активный адресат (зелёная=модель, синяя=ИФТ)
+                                // вложения из скрепки (фото/файлы) уходят вместе с диктовкой
+                                chat.send(combined, scope, msgTarget, staged)
+                                staged = emptyList()
                             } else {
                                 input = combined
                             }
