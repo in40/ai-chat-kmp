@@ -78,10 +78,33 @@ class ToolDispatcher(
     private suspend fun photosSearch(argumentsJson: String): String {
         val q = arg(argumentsJson, "query") ?: return "photos_search: не указан query"
         val n = arg(argumentsJson, "count")?.toIntOrNull()?.coerceIn(1, 6) ?: 4
+        // Openverse ищет по точным словам: «фото хорька» (падеж + паразит) — 0,
+        // «хорёк» — 10, «ferret» — 240. Чистим запрос и пробуем варианты,
+        // включая перевод на английский через внутреннюю LLM.
+        val clean = q.replace(
+            Regex("(?i)\\b(фото|фотографии|фотография|картинки|картинку|картинка|изображения|изображение|найди|найти|покажи|погоди|погугли|пожалуйста|красивые|красивое)\\b"), " ",
+        ).replace(Regex("\\s+"), " ").trim().ifEmpty { q }
+        val variants = ArrayList<String>()
+        llmCall?.let { call ->
+            runCatching {
+                call(
+                    "Ответь ОДНОЙ строкой: 1-3 слова на английском, что фотографируют по этому запросу. Без знаков препоясаний и пояснений.",
+                    clean,
+                ).trim().lines().firstOrNull().orEmpty()
+            }.getOrNull()?.lowercase()?.takeIf { it.length in 2..40 }?.let { variants.add(it) }
+        }
+        variants.add(clean)
+        variants.add(q)
         // 1) Openverse — CC-банк изображений с нормальным поиском по слову
         // (Bing по «хорёк фото» выдаёт мусор: голубь, блюдо, свинки).
-        var found = ArrayList(openversePhotos(q, n))
-        com.in40.aichat.kmp.shared.util.AppLog.add("photos_search: openverse=${found.size}")
+        var found = ArrayList<String>()
+        for (v in variants) {
+            if (found.size >= n) break
+            found.addAll(openversePhotos(v, n).filterNot { it in found })
+        }
+        com.in40.aichat.kmp.shared.util.AppLog.add(
+            "photos_search: openverse=${found.size} (запросы: ${variants.joinToString()})",
+        )
         // 2) Bing Images: murl из HTML выдачи.
         if (found.size < n) {
             found.addAll(bingPhotos(q, n).filterNot { it in found }.take(n - found.size))
