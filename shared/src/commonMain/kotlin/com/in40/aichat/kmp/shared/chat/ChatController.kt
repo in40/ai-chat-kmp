@@ -283,10 +283,10 @@ class ChatController(
             automationExecFlow = plan.executor
             val s = settingsRepo.settings.value
             val epa = EpaClient(mam, EpaClient.EpaSettings(baseUrl = s.epaBase, tokenBase = s.epaTokenBase))
-            val dispatcher = ToolDispatcher(McpToolClient(s.mcpUrl, s.mcpKey), epa, s.epaApi, s.epaSearch, s.epaSlx, llmCall = automationLlm())
+            val dispatcher = ToolDispatcher(McpToolClient(s.mcpUrl, s.mcpKey), epa, s.epaApi, s.epaSearch, s.epaSlx, llmCall = automationLlm(), llmModel = modelLlm())
             val exec = com.in40.aichat.kmp.shared.automation.AutomationExecutor(
                 toolCall = { name, args -> dispatcher.execute(name, args) },
-                llmCall = automationLlm(),
+                llmCall = automationLlm(), llmModel = modelLlm(),
                 onProgress = { if (mine()) _status.value = it },
             )
             val res = exec.run(plan, inputs, mapOf("slx" to s.epaSlx))
@@ -392,6 +392,23 @@ class ChatController(
             model = com.in40.aichat.kmp.shared.settings.SettingsDefaults.BACKUP_MODEL)
 
     /** LLM-шаги автоматизаций: исполнитель из плана (ИФТ/внешняя/активная цель). */
+    /** Внутренние LLM-нужды инструментов (перевод запроса фото): всегда внешняя модель,
+     *  с резервом — ИФТ для служебных вызовов недоступен без тоннеля. */
+    private fun modelLlm(): suspend (String, String) -> String {
+        val s = settingsRepo.settings.value
+        return { sys, prompt ->
+            val sb = StringBuilder()
+            val req = ChatRequest(
+                s.baseUrl, s.apiKey, s.model,
+                listOf(ChatMessage(Role.SYSTEM, sys), ChatMessage(Role.USER, prompt)),
+                maxTokens = s.maxTokens,
+            )
+            client.streamChatFallback(req, backupReq(s, req))
+                .collect { ev -> if (ev is ChatEvent.Content) sb.append(ev.text) }
+            sb.toString()
+        }
+    }
+
     private fun automationLlm(): suspend (String, String) -> String {
         val s = settingsRepo.settings.value
         return { sys, prompt ->
@@ -451,10 +468,10 @@ class ChatController(
         automationExecFlow = plan.executor
         val s = settingsRepo.settings.value
         val epa = EpaClient(mam, EpaClient.EpaSettings(baseUrl = s.epaBase, tokenBase = s.epaTokenBase))
-        val dispatcher = activeDispatcher ?: ToolDispatcher(McpToolClient(s.mcpUrl, s.mcpKey), epa, s.epaApi, s.epaSearch, s.epaSlx, llmCall = automationLlm())
+        val dispatcher = activeDispatcher ?: ToolDispatcher(McpToolClient(s.mcpUrl, s.mcpKey), epa, s.epaApi, s.epaSearch, s.epaSlx, llmCall = automationLlm(), llmModel = modelLlm())
         val exec = com.in40.aichat.kmp.shared.automation.AutomationExecutor(
             toolCall = { name, args -> dispatcher.execute(name, args) },
-            llmCall = automationLlm(),
+            llmCall = automationLlm(), llmModel = modelLlm(),
             onProgress = { _autoStatus.value = it },
         )
         return when (val r = exec.run(plan, inputs, mapOf("slx" to (_slotInfo.value["slx"]?.takeIf { it.isNotBlank() } ?: s.epaSlx)))) {
@@ -476,10 +493,10 @@ class ChatController(
             automationExecFlow = plan.executor
             val s = settingsRepo.settings.value
             val epa = EpaClient(mam, EpaClient.EpaSettings(baseUrl = s.epaBase, tokenBase = s.epaTokenBase))
-            val dispatcher = ToolDispatcher(McpToolClient(s.mcpUrl, s.mcpKey), epa, s.epaApi, s.epaSearch, s.epaSlx, llmCall = automationLlm())
+            val dispatcher = ToolDispatcher(McpToolClient(s.mcpUrl, s.mcpKey), epa, s.epaApi, s.epaSearch, s.epaSlx, llmCall = automationLlm(), llmModel = modelLlm())
             val exec = com.in40.aichat.kmp.shared.automation.AutomationExecutor(
                 toolCall = { name, args -> dispatcher.execute(name, args) },
-                llmCall = automationLlm(),
+                llmCall = automationLlm(), llmModel = modelLlm(),
                 onProgress = { if (mine()) _autoStatus.value = it },
             )
             val res = exec.run(plan, inputs, mapOf("slx" to (_slotInfo.value["slx"]?.takeIf { it.isNotBlank() } ?: s.epaSlx))).let {
@@ -612,7 +629,7 @@ class ChatController(
                 EpaClient.EpaSettings(baseUrl = s.epaBase, tokenBase = s.epaTokenBase),
             )
             val autoMap = automationByName()
-            val dispatcher = ToolDispatcher(mcp, epa, s.epaApi, s.epaSearch, s.epaSlx, llmCall = automationLlm(),
+            val dispatcher = ToolDispatcher(mcp, epa, s.epaApi, s.epaSearch, s.epaSlx, llmCall = automationLlm(), llmModel = modelLlm(),
                 automationCall = { name, argsJson ->
                     val raw = autoMap[name] ?: return@ToolDispatcher null
                     val inputs = runCatching {
@@ -636,7 +653,7 @@ class ChatController(
                     .replace(Regex("(?i)найди|найти|покажи|ищи|погугли|пожалуйста"), " ")
                     .replace(Regex("\\s+"), " ").trim()
                     .filterNot { it == '"' || it == '\\' }.ifEmpty { trimmed }
-                AppLog.add("photos: принудительный поиск по реплике «${'$'}{q.take(40)}»")
+                AppLog.add("photos: принудительный поиск по реплике «" + q.take(40) + "»")
                 runCatching {
                     dispatcher.execute(ToolDispatcher.TOOL_PHOTOS, "{\"query\":\"$q\",\"count\":\"4\"}")
                 }

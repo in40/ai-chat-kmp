@@ -30,8 +30,9 @@ fun RemoteImage(
     maxSide: Int = 0,
     contentScale: ContentScale = ContentScale.Crop,
 ) {
-    var bmp by remember(url) { mutableStateOf<ImageBitmap?>(null) }
+    var bmp by remember(url) { mutableStateOf(ImageCache.get(url + "@" + maxSide)) }
     LaunchedEffect(url) {
+        if (bmp != null) return@LaunchedEffect
         bmp = runCatching {
             val bytes = OpenAiClient.defaultClient().get(url) {
                 header("User-Agent", "Mozilla/5.0 (X11; Linux x86_64)")
@@ -42,7 +43,8 @@ fun RemoteImage(
             com.in40.aichat.kmp.shared.util.AppLog.add(
                 "photo load fail: ${url.take(90)} — ${it.javaClass.simpleName}: ${it.message?.take(120)}",
             )
-        }.getOrNull()
+        }.onSuccess { if (it != null) ImageCache.put(url + "@" + maxSide, it) }
+            .getOrNull()
     }
     val img = bmp
     if (img != null) {
@@ -51,5 +53,15 @@ fun RemoteImage(
         androidx.compose.foundation.layout.Box(
             modifier.background(MaterialTheme.colorScheme.surfaceVariant),
         )
+    }
+}
+
+/** Декоды картинок по URL: переживают уход элемента за экран и пересборку композиции. */
+private object ImageCache {
+    private val map = LinkedHashMap<String, ImageBitmap>(16, 0.75f, true)
+    fun get(key: String): ImageBitmap? = map[key]
+    fun put(key: String, bmp: ImageBitmap) {
+        map[key] = bmp
+        while (map.size > 40) map.remove(map.keys.first())
     }
 }

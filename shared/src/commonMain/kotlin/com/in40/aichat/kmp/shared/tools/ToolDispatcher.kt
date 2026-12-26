@@ -26,6 +26,8 @@ class ToolDispatcher(
     private val automationCall: (suspend (name: String, argumentsJson: String) -> String?)? = null,
     /** LLM для внутренних нужд инструментов (извлечение компаний из новостей). */
     private val llmCall: (suspend (sys: String, prompt: String) -> String)? = null,
+    /** Переводчик для photos_search: всегда внешняя модель (ИФТ без тоннеля недоступен). */
+    private val llmModel: (suspend (sys: String, prompt: String) -> String)? = null,
 ) {
 
     /** Прямые ссылки на картинки, найденные photos_search — показываются блоком [[ФОТО]]. */
@@ -85,7 +87,7 @@ class ToolDispatcher(
             Regex("(?i)\\b(фото|фотографии|фотография|картинки|картинку|картинка|изображения|изображение|найди|найти|покажи|погоди|погугли|пожалуйста|красивые|красивое)\\b"), " ",
         ).replace(Regex("\\s+"), " ").trim().ifEmpty { q }
         val variants = ArrayList<String>()
-        llmCall?.let { call ->
+        (llmModel ?: llmCall)?.let { call ->
             runCatching {
                 call(
                     "Ответь ОДНОЙ строкой: 1-3 слова на английском, что фотографируют по этому запросу. Без знаков препоясаний и пояснений.",
