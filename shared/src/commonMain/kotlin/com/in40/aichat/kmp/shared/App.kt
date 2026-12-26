@@ -383,10 +383,12 @@ private fun ChatScreen(
                         withContext(Dispatchers.IO) { chat.sttTranscribe(wav) }
                     }.onSuccess { text ->
                         if (text.isNotBlank()) {
+                            val combined = (input + " " + text).trim()
                             if (settingsRepo.settings.value.sttAutoSend && !streaming) {
-                                chat.send(text, scope, msgTarget) // STT — в активный адресат (зелёная=модель, синяя=ИФТ)
+                                input = ""
+                                chat.send(combined, scope, msgTarget) // STT — в активный адресат (зелёная=модель, синяя=ИФТ)
                             } else {
-                                input = (input + " " + text).trim()
+                                input = combined
                             }
                         }
                     }

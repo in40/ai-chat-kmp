@@ -204,9 +204,15 @@ private fun InputField(
     streaming: Boolean,
     modifier: Modifier = Modifier,
 ) {
+    // Внешняя подстановка (шаблон с карточки, STT, «редактировать») — курсор в конец;
+    // собственное печатание не трогаем (иначе курсор прыгал бы с каждым символом).
+    var tv by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(value)) }
+    if (tv.text != value) tv = androidx.compose.ui.text.input.TextFieldValue(
+        value, androidx.compose.ui.text.TextRange(value.length),
+    )
     OutlinedTextField(
-        value = value,
-        onValueChange = onValueChange,
+        value = tv,
+        onValueChange = { tv = it; onValueChange(it.text) },
         modifier = modifier,
         placeholder = { Text("Сообщение…") },
         maxLines = 6,
