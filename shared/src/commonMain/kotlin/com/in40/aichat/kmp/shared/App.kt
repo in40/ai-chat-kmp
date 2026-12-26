@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -925,7 +926,7 @@ private fun EmptyState(
             modifier = Modifier.fillMaxWidth().padding(top = 20.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 CapabilityCard(Modifier.weight(1f), Icons.Filled.Description, "TOP $depth",
                     "кто на слуху: новости за сутки → карточки ИФТ") {
                     onRun("Кто на слуху", mapOf("count" to depth.toString()))
@@ -933,7 +934,7 @@ private fun EmptyState(
                 CapabilityCard(Modifier.weight(1f), Icons.Filled.Public, "Новости из интернета",
                     "свежие заголовки со ссылками") { onRun("Новости из интернета", emptyMap()) }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 CapabilityCard(Modifier.weight(1f), Icons.Filled.Email, "Письмо клиенту",
                     "деловой ответ по пунктам") { onAsk("Напиши деловое письмо клиенту. Ключевые пункты: ") }
                 CapabilityCard(Modifier.weight(1f), Icons.Filled.Search, "Разобраться",
@@ -961,8 +962,9 @@ private fun CapabilityCard(
         onClick = onClick,
         shape = MaterialTheme.shapes.large,
         tonalElevation = 2.dp,
-        // Высота по содержимому: при крупном системном шрифте фиксированная 96dp резала подпись.
-        modifier = modifier.heightIn(min = 96.dp),
+        // Высота по содержимому (при крупном шрифте фиксум резал подпись), ряды —
+        // IntrinsicSize.Min, чтобы обе карточки в ряду были равной высоты.
+        modifier = modifier.fillMaxHeight().heightIn(min = 96.dp),
     ) {
         Column(Modifier.padding(12.dp)) {
             Icon(icon, null, modifier = Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
