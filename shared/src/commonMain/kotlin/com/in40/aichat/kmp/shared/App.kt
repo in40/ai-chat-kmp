@@ -174,6 +174,16 @@ private class AppGraph(
 
 private var appGraph: AppGraph? = null
 
+/**
+ * Поля композера (текст и приложенные файлы) переживают поворот экрана:
+ * remember живёт до пересоздания Activity, а вложения ждать нельзя — они
+ * подготовлены (картинки уже в base64) и терять их больно.
+ */
+private object ComposerState {
+    var input by mutableStateOf("")
+    var staged by mutableStateOf<List<PendingAttachment>>(emptyList())
+}
+
 @Composable
 fun App(buildStamp: String = "dev") {
     val g = remember {
@@ -213,7 +223,7 @@ private fun ChatScreen(
     val status by chat.status.collectAsState()
     val error by chat.error.collectAsState()
     val dialogId by chat.dialog.collectAsState()
-    var input by remember { mutableStateOf("") }
+    var input by ComposerState::input
     var speakingContent by remember { mutableStateOf<String?>(null) }
     var autoSpeaking by remember { mutableStateOf(false) }
     var ttsLive by remember { mutableStateOf(false) }
@@ -249,7 +259,7 @@ private fun ChatScreen(
     val listState = rememberLazyListState()
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val snack = remember { SnackbarHostState() }
-    var staged by remember { mutableStateOf<List<PendingAttachment>>(emptyList()) }
+    var staged by ComposerState::staged
     var menuOpenId by remember { mutableStateOf<String?>(null) }
     var renameTarget by remember { mutableStateOf<String?>(null) }
     var deleteTarget by remember { mutableStateOf<String?>(null) }
