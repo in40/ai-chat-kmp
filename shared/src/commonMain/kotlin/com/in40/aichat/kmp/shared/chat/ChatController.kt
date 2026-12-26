@@ -471,7 +471,7 @@ class ChatController(
         val dispatcher = activeDispatcher ?: ToolDispatcher(McpToolClient(s.mcpUrl, s.mcpKey), epa, s.epaApi, s.epaSearch, s.epaSlx, llmCall = automationLlm(), llmModel = modelLlm())
         val exec = com.in40.aichat.kmp.shared.automation.AutomationExecutor(
             toolCall = { name, args -> dispatcher.execute(name, args) },
-            llmCall = automationLlm(), llmModel = modelLlm(),
+            llmCall = automationLlm(),
             onProgress = { _autoStatus.value = it },
         )
         return when (val r = exec.run(plan, inputs, mapOf("slx" to (_slotInfo.value["slx"]?.takeIf { it.isNotBlank() } ?: s.epaSlx)))) {
