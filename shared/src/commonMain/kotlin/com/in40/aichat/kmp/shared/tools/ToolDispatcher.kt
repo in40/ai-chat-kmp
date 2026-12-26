@@ -196,24 +196,45 @@ class ToolDispatcher(
         kotlinx.serialization.json.JsonPrimitive.serializer(), kotlinx.serialization.json.JsonPrimitive(v),
     )
 
+    /**
+     * Кандидаты берутся ТОЛЬКО из текста фида (капитализированные слова и названия в «ёлочках»),
+     * модель лишь ранжирует список — выдумать компанию из ниоткуда она не может:
+     * ответ сверяется с множеством кандидатов.
+     */
     private suspend fun extractCompanies(news: String, n: Int): List<String> {
-        val prompt = "Из текста новостей выбери $n компаний-брендов с наибольшим числом упоминаний. " +
-            "Верни ТОЛЬКО JSON-массив названий без кавычек в элементах. Текст:\n" + news.take(4000)
-        val llm = runCatching { llmCall?.invoke("Ты извлекаешь названия компаний. Отвечай только JSON-массивом.", prompt) }.getOrNull()
+        val stop = setOf(
+            "Новости", "Новостям", "Россия", "России", "Российский", "Российские", "Москва", "Москвы",
+            "Путин", "Трамп", "Киев", "США", "Китай", "Украина", "Германия", "Франция", "Беларусь",
+            "Минздрав", "Минфин", "Правительство", "Госдума", "Совет", "Фонд", "Банк", "ЦБ", "Сегодня",
+            "Вчера", "Завтра", "РБК", "ТАСС", "РИА", "Интерфакс", "Коммерсант", "Коммерсантъ", "Лента",
+            "Президент", "Правительства", "РФ", "Год", "Года", "Часов", "Час", "Минут", "Дней",
+        )
+        val quoted = Regex("«([А-ЯЁ][^»\\n]{2,25})»").findAll(news).map { it.groupValues[1] }
+        val words = Regex("\\b[А-ЯЁ][а-яёA-Za-z0-9-]{3,}\\b").findAll(news).map { it.value }
+        val freq = (quoted + words).filter { it !in stop && !it.all { c -> c.isDigit() } }
+            .groupingBy { it.trim() }.eachCount().entries.sortedByDescending { it.value }
+        val cands = freq.map { it.key }.distinct().take(2 * n + 6)
+        if (cands.isEmpty()) return emptyList()
+        val llm = runCatching {
+            llmCall?.invoke(
+                "Ты ранжируешь список. Отвечай только JSON-массивом слов из входного списка.",
+                "Слова из новостной ленты: " + cands.joinToString(", ") +
+                    ". Выбери не более $n тех, что являются названиями компаний/брендов, " +
+                    "по убыванию важности. Только слова из списка, без своих вариантов.",
+            )
+        }.getOrNull()
         val fromLlm = llm?.let { raw ->
             runCatching {
                 val arr = kotlinx.serialization.json.Json.parseToJsonElement(
                     raw.substring(raw.indexOf('['), raw.lastIndexOf(']') + 1),
                 ) as? kotlinx.serialization.json.JsonArray
                 arr?.mapNotNull { (it as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull }
-                    ?.filter { it.isNotBlank() }?.take(n)
+                    // сверка с кандидатами: всё выдуманное отбрасываем
+                    ?.mapNotNull { got -> cands.firstOrNull { it.equals(got.trim(), ignoreCase = true) } }
+                    ?.distinct()?.take(n)
             }.getOrNull()
         }.orEmpty()
-        if (fromLlm.isNotEmpty()) return fromLlm
-        // без модели: слова с большой буквы из заголовков
-        return Regex("[А-ЯЁ][а-яёa-zA-Z0-9-]{3,}").findAll(news).map { it.value }
-            .groupingBy { it }.eachCount().entries.sortedByDescending { it.value }
-            .take(n).map { it.key }
+        return if (fromLlm.isNotEmpty()) fromLlm else cands.take(n)
     }
 
     private suspend fun epaClientInfo(argumentsJson: String): String {
