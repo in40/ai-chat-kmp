@@ -319,6 +319,14 @@ private fun ChatScreen(
             if (mode == 2) listState.animateScrollToItem(lastIdx, 0)
             else if (mode == 3) listState.animateScrollToItem((lastIdx - 1).coerceAtLeast(0), 0)
         } else if (streaming && streamBubble) {
+            if (mode == 5) {
+                // «Заполнение сверху»: на каждом чанке просим поставить верх ответа к верху.
+                // Пока ответ короче экрана — список упирается в конец и скроллится
+                // «до низа ответа» (вопрос сам постепенно уезжает вверх); как только ответ
+                // стал выше вьюпорта — его верх прибит к верху, хвост растёт за экраном.
+                listState.scrollToItem(lastIdx, 0)
+                return@LaunchedEffect
+            }
             if (pinTop.value) {
                 if (mode != 4) {
                     val info = listState.layoutInfo
