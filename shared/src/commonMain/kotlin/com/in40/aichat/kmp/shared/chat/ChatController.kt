@@ -90,6 +90,10 @@ class ChatController(
         _dialog.value = id
         _messages.value = emptyList()
         slotCacheKey = ""
+        // чужие фоновые прогоны не должны показывать в новом диалоге свой прогресс/стоп
+        _streaming.value = false
+        _streamingText.value = ""
+        _status.value = null
     }
 
     fun deleteDialog(id: String) {
@@ -266,6 +270,7 @@ class ChatController(
         job = bgScope.launch {
             _streaming.value = true
             _status.value = "«${plan.title}»: ищем новости и компании…"
+            val mine = { _dialog.value == sid }
             automationExecFlow = plan.executor
             val s = settingsRepo.settings.value
             val epa = EpaClient(mam, EpaClient.EpaSettings(baseUrl = s.epaBase, tokenBase = s.epaTokenBase))
@@ -273,19 +278,20 @@ class ChatController(
             val exec = com.in40.aichat.kmp.shared.automation.AutomationExecutor(
                 toolCall = { name, args -> dispatcher.execute(name, args) },
                 llmCall = automationLlm(),
-                onProgress = { _status.value = it },
+                onProgress = { if (mine()) _status.value = it },
             )
             val res = exec.run(plan, inputs, mapOf("slx" to s.epaSlx))
-            _status.value = null
-            _streaming.value = false
-            when (res) {
+            if (mine()) { _status.value = null; _streaming.value = false }
+            val text = when (res) {
                 is com.in40.aichat.kmp.shared.automation.AutomationExecutor.Result.Html ->
-                    appendAssistantMessage(res.md + dispatcher.sourcesMd())
-                is com.in40.aichat.kmp.shared.automation.AutomationExecutor.Result.Text ->
-                    appendAssistantMessage(res.text)
+                    res.md + dispatcher.sourcesMd()
+                is com.in40.aichat.kmp.shared.automation.AutomationExecutor.Result.Text -> res.text
                 is com.in40.aichat.kmp.shared.automation.AutomationExecutor.Result.Failed ->
-                    appendAssistantMessage("Сбой «${plan.title}» на шаге ${res.stepId}: ${res.message}")
+                    "Сбой «${plan.title}» на шаге ${res.stepId}: ${res.message}"
             }
+            // результат уходит в свой диалог, даже если пользователь уже ушёл в другой
+            if (mine()) appendAssistantMessage(text)
+            else chatRepo.insertAndId(sid, Role.ASSISTANT, text)
         }
     }
 

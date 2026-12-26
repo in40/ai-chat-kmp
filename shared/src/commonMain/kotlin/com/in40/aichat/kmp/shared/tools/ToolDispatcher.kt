@@ -105,7 +105,16 @@ class ToolDispatcher(
             val text = runCatching { fetchText(url) }.getOrNull().orEmpty()
             "## $url\n" + if (text.isBlank()) "(страницу не удалось прочитать)" else text
         }
-        return parts.joinToString("\n\n")
+        // Дополняем свежими RSS-заголовками (8 лент, вкл. RT): поиск их не всегда отдаёт.
+        val generic = setOf("новости", "новостей", "главные", "сегодня", "последние", "россии", "россия", "за", "сутки", "часы", "интернета")
+        val words = q.lowercase().split(" ").map { it.trim('.', ',', '«', '»', '"') }
+            .filter { it.length > 4 && it !in generic }
+        val rss = runCatching { newsFeed() }.getOrNull().orEmpty().lines().filter { it.isNotBlank() }
+        val rssLines = if (words.isEmpty()) rss.take(25)
+            else rss.filter { l -> words.any { l.contains(it, true) } }.take(15)
+        val rssBlock = if (rssLines.isEmpty()) "" else
+            "\n\n## RSS-ленты СМИ (заголовки)\n" + rssLines.joinToString("\n") { "- $it" }
+        return parts.joinToString("\n\n") + rssBlock
     }
 
     /** Статья vs лента: без тег-страниц и разделов «все новости», с длинным слагом/датой в URL. */
