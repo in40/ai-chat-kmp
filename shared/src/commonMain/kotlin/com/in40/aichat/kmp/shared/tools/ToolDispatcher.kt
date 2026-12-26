@@ -135,9 +135,13 @@ class ToolDispatcher(
     private suspend fun topClients(argumentsJson: String): String {
         val n = arg(argumentsJson, "count")?.toIntOrNull()?.coerceIn(1, 10) ?: 5
         val warns = mutableListOf<String>()
-        val feed = runCatching { mcp.search("новости компаний России за последние 24 часа", 10) }
-            .getOrElse { ew -> warns += "Поиск новостей недоступен: ${ew.message?.take(60)}"; "" }
-        if (feed.isBlank()) return "[{\"warnings\":" + jsonStr(warns.joinToString("; ")) + "}]"
+        // Лента = реальные заголовки свежих новостей из RSS СМИ (не поисковые сниппеты-агрегаторы,
+        // которые и порождали «Сбербанк из ниоткуда»).
+        val feed = newsFeed()
+        if (feed.isBlank()) {
+            warns += "Ленты новостей недоступны"
+            return "[{\"warnings\":" + jsonStr(warns.joinToString("; ")) + "}]"
+        }
         val candidates = extractCompanies(feed, n * 2)
         if (candidates.isEmpty()) return "[{\"warnings\":" + jsonStr("Компании в новостях не найдены") + "}]"
         val out = StringBuilder("[")
@@ -201,6 +205,25 @@ class ToolDispatcher(
      * модель лишь ранжирует список — выдумать компанию из ниоткуда она не может:
      * ответ сверяется с множеством кандидатов.
      */
+    /** Свежие заголовки из RSS деловых/общих СМИ; при отказе — поисковый фид. */
+    private suspend fun newsFeed(): String {
+        val feeds = listOf(
+            "https://rssexport.rbc.ru/rbcnews/news/30/full.rss",
+            "https://lenta.ru/rss/news",
+            "https://tass.ru/rss/v2.xml",
+        )
+        val titles = feeds.flatMap { u ->
+            runCatching {
+                val xml = http.get(u) { header("User-Agent", "Mozilla/5.0") }.bodyAsText()
+                Regex("(?s)<title>(.*?)</title>").findAll(xml).drop(1).map { m ->
+                    m.groupValues[1].replace("<![CDATA[", "").replace("]]>", "").trim()
+                }.filter { it.isNotBlank() }.take(40).toList()
+            }.getOrNull().orEmpty()
+        }
+        if (titles.size >= 10) return titles.joinToString("\n")
+        return runCatching { mcp.search("новости компаний России за последние 24 часа", 10) }.getOrNull().orEmpty()
+    }
+
     private suspend fun extractCompanies(news: String, n: Int): List<String> {
         val stop = setOf(
             "Новости", "Новостям", "Россия", "России", "Российский", "Российские", "Москва", "Москвы",
@@ -208,6 +231,9 @@ class ToolDispatcher(
             "Минздрав", "Минфин", "Правительство", "Госдума", "Совет", "Фонд", "Банк", "ЦБ", "Сегодня",
             "Вчера", "Завтра", "РБК", "ТАСС", "РИА", "Интерфакс", "Коммерсант", "Коммерсантъ", "Лента",
             "Президент", "Правительства", "РФ", "Год", "Года", "Часов", "Час", "Минут", "Дней",
+            "Ведомости", "Финам", "Форбс", "Эксперт", "Срочно", "Внимание", "Главное", "Главные",
+            "Лайф", "Известия", "Газета", "Российского", "Российской", "Мэра", "Мэрии", "Суда",
+            "Суд", "Прокуратура", "ФНС", "Наложить", "Индекс", "Акции", "Котировки",
         )
         val quoted = Regex("«([А-ЯЁ][^»\\n]{2,25})»").findAll(news).map { it.groupValues[1] }
         val words = Regex("\\b[А-ЯЁ][а-яёA-Za-z0-9-]{3,}\\b").findAll(news).map { it.value }
