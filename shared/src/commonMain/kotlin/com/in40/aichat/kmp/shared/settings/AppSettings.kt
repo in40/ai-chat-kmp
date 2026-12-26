@@ -240,6 +240,7 @@ object SettingsDefaults {
         appendLine("- перед заголовком и после него пустая строка;")
         appendLine("- списки с «- » (пробел после дефиса), таблицы валидные markdown;")
         appendLine("- ссылки видом [текст](https://...), не голым URL в абзаце.")
+        appendLine("- по просьбам «найди фото/картинки/изображения» обязательно вызови инструмент photos_search и перечисли его ссылки в ответе — приложение покажет их пользователю картинками; никогда не отвечай «я не могу показать изображения»;")
         appendLine("Ты работаешь с клиентами и документами. Помогаешь:")
         appendLine("- писать деловые письма, коммерческие предложения и ответы на запросы клиентов;")
         appendLine("- делать резюме и протоколы встреч, краткие выжимки из длинных документов;")
@@ -351,7 +352,8 @@ class SettingsRepository(private val store: SettingsStore) {
             backupModel = bl("settings.backupModel", true),
             systemPrompt = s("settings.systemPrompt", SettingsDefaults.SYSTEM_PROMPT).let { sp ->
                 // Миграция: нетронутый промпт старых установок на новый дефолт с правилами.
-                if (("Правила оформления" !in sp || "уточняющие реплики" !in sp) &&
+                if (("Правила оформления" !in sp || "уточняющие реплики" !in sp ||
+                        "photos_search" !in sp) &&
                     sp.startsWith("Ты — помощник клиентского менеджера"))
                     SettingsDefaults.SYSTEM_PROMPT else sp
             },
