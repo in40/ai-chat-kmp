@@ -1126,8 +1126,12 @@ private fun MessageRow(
                                 style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.primary)
                         }
-                        if (srcOpen) Text(src, style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (srcOpen) MarkdownView(
+                            // MarkdownView = Markwon с Linkify: голые URL становятся кликабельными.
+                            markdown = src,
+                            textColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            onCopy = { clipboard.setText(AnnotatedString(it)) },
+                        )
                     }
                 }
             }
