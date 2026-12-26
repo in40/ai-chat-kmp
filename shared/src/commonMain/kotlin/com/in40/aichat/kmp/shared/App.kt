@@ -315,7 +315,7 @@ private fun ChatScreen(
                 listState.animateScrollToItem(messages.lastIndex)
             }
         } else if (finished && last.role == Role.ASSISTANT) {
-            if (mode == 2 || mode == 3) { pinTop.value = false; following.value = false }
+            if (mode == 2 || mode == 3 || mode == 5) { pinTop.value = false; following.value = false }
             if (mode == 2) listState.animateScrollToItem(lastIdx, 0)
             else if (mode == 3) listState.animateScrollToItem((lastIdx - 1).coerceAtLeast(0), 0)
         } else if (streaming && streamBubble) {
@@ -324,7 +324,12 @@ private fun ChatScreen(
                     val info = listState.layoutInfo
                     val answerItem = info.visibleItemsInfo.firstOrNull { it.index == lastIdx }
                     if (answerItem != null && answerItem.offset + answerItem.size >= info.viewportEndOffset) {
-                        pinTop.value = false; following.value = true
+                        if (mode == 5) {
+                            // «Заполнение сверху» (как в Claude): ответ заполнил экран —
+                            // его верхний край к верху, хвост дописывается за пределами видимого.
+                            pinTop.value = false; following.value = false
+                            listState.animateScrollToItem(lastIdx, 0)
+                        } else { pinTop.value = false; following.value = true }
                     }
                 }
             } else if (following.value) {
@@ -1489,6 +1494,10 @@ private fun SettingsScreen(
                     { Text("Вопрос + ответ") })
                 FilterChip(saved.answerScrollMode == 4, { upd { it.copy(answerScrollMode = 4) } },
                     { Text("Без скролла") })
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(saved.answerScrollMode == 5, { upd { it.copy(answerScrollMode = 5) } },
+                    { Text("Заполнение сверху") })
             }
             Text("Поле ввода", style = MaterialTheme.typography.titleSmall)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
