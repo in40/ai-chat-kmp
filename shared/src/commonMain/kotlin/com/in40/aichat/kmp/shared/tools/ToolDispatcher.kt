@@ -143,7 +143,8 @@ class ToolDispatcher(
             return "[{\"warnings\":" + jsonStr(warns.joinToString("; ")) + "}]"
         }
         val candidates = extractCompanies(feed, n * 2)
-        if (candidates.isEmpty()) return "[{\"warnings\":" + jsonStr("Компании в новостях не найдены") + "}]"
+        if (candidates.isEmpty()) return "[{\"warnings\":" +
+            jsonStr("Коммерческих компаний в сегодняшних заголовках не найдено (или LLM недоступна) — TOP пуст") + "]}"
         val out = StringBuilder("[")
         var kept = 0
         for (name in candidates) {
@@ -200,11 +201,6 @@ class ToolDispatcher(
         kotlinx.serialization.json.JsonPrimitive.serializer(), kotlinx.serialization.json.JsonPrimitive(v),
     )
 
-    /**
-     * Кандидаты берутся ТОЛЬКО из текста фида (капитализированные слова и названия в «ёлочках»),
-     * модель лишь ранжирует список — выдумать компанию из ниоткуда она не может:
-     * ответ сверяется с множеством кандидатов.
-     */
     /** Свежие заголовки из RSS деловых/общих СМИ; при отказе — поисковый фид. */
     private suspend fun newsFeed(): String {
         // Проверены живым запросом 26.12: деловые — РБК, Коммерсантъ, Ведомости, Интерфакс;
@@ -231,43 +227,39 @@ class ToolDispatcher(
         return runCatching { mcp.search("новости компаний России за последние 24 часа", 10) }.getOrNull().orEmpty()
     }
 
+    /**
+     * Извлечение компаний по канону медиа-мониторинга (брендовый словарь + NER):
+     * LLM работает распознавателем сущностей по чистым заголовкам, а её ответ
+     * валидируется — в список попадают только названия, дословно присутствующие
+     * в ленте и не входящие в стоп-лист (СМИ/география/ведомства/абстракции).
+     * Эвристических «слов с большой буквы» больше нет: она рождала «Ракетную».
+     */
     private suspend fun extractCompanies(news: String, n: Int): List<String> {
         val stop = setOf(
-            "Новости", "Новостям", "Россия", "России", "Российский", "Российские", "Москва", "Москвы",
-            "Путин", "Трамп", "Киев", "США", "Китай", "Украина", "Германия", "Франция", "Беларусь",
-            "Минздрав", "Минфин", "Правительство", "Госдума", "Совет", "Фонд", "Банк", "ЦБ", "Сегодня",
-            "Вчера", "Завтра", "РБК", "ТАСС", "РИА", "Интерфакс", "Коммерсант", "Коммерсантъ", "Лента",
-            "Президент", "Правительства", "РФ", "Год", "Года", "Часов", "Час", "Минут", "Дней",
-            "Ведомости", "Финам", "Форбс", "Эксперт", "Срочно", "Внимание", "Главное", "Главные",
-            "Лайф", "Известия", "Газета", "Российского", "Российской", "Мэра", "Мэрии", "Суда",
-            "Суд", "Прокуратура", "ФНС", "Наложить", "Индекс", "Акции", "Котировки",
+            "Новости", "Россия", "России", "Москва", "Москвы", "США", "Китай", "Украина",
+            "Германия", "Франция", "Беларусь", "Турции", "Турция", "РФ", "ЦБ", "Путин",
+            "Трамп", "РБК", "ТАСС", "РИА", "Интерфакс", "Коммерсантъ", "Ведомости", "Финам",
+            "Forbes", "Lenta", "RT", "Минобороны", "Правительство", "Госдума", "Кремль",
+            "Ракетная", "Опасность", "Угроза", "БПЛА", "Атака", "Воздушная", "Специалисты",
+            "Эксперты", "Представители", "Источник", "Сообщает", "Известия", "Газета",
         )
-        val quoted = Regex("«([А-ЯЁ][^»\\n]{2,25})»").findAll(news).map { it.groupValues[1] }
-        val words = Regex("\\b[А-ЯЁ][а-яёA-Za-z0-9-]{3,}\\b").findAll(news).map { it.value }
-        val freq = (quoted + words).filter { it !in stop && !it.all { c -> c.isDigit() } }
-            .groupingBy { it.trim() }.eachCount().entries.sortedByDescending { it.value }
-        val cands = freq.map { it.key }.distinct().take(2 * n + 6)
-        if (cands.isEmpty()) return emptyList()
-        val llm = runCatching {
-            llmCall?.invoke(
-                "Ты ранжируешь список. Отвечай только JSON-массивом слов из входного списка.",
-                "Слова из новостной ленты: " + cands.joinToString(", ") +
-                    ". Выбери не более $n тех, что являются названиями компаний/брендов, " +
-                    "по убыванию важности. Только слова из списка, без своих вариантов.",
-            )
-        }.getOrNull()
-        val fromLlm = llm?.let { raw ->
-            runCatching {
-                val arr = kotlinx.serialization.json.Json.parseToJsonElement(
-                    raw.substring(raw.indexOf('['), raw.lastIndexOf(']') + 1),
-                ) as? kotlinx.serialization.json.JsonArray
-                arr?.mapNotNull { (it as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull }
-                    // сверка с кандидатами: всё выдуманное отбрасываем
-                    ?.mapNotNull { got -> cands.firstOrNull { it.equals(got.trim(), ignoreCase = true) } }
-                    ?.distinct()?.take(n)
-            }.getOrNull()
-        }.orEmpty()
-        return if (fromLlm.isNotEmpty()) fromLlm else cands.take(n)
+        val sys = "Ты — распознаватель сущностей. Извлекаешь только названия коммерческих компаний и брендов."
+        val prompt = "Заголовки свежих новостей:\n" + news.take(9000) +
+            "\n\nВыпиши до $n названий КОММЕРЧЕСКИХ компаний/брендов, упомянутых в этих заголовках. " +
+            "Строго исключи: города, страны, регионы, ведомства и госорганы, СМИ, фамилии людей, " +
+            "абстрактные слова («раккетная», «угроза», «новости»). Каждое название должно встречаться " +
+            "в заголовках дословно. Ответь только JSON-массивом строк."
+        val raw = runCatching { llmCall?.invoke(sys, prompt) }.getOrNull() ?: return emptyList()
+        val parsed = runCatching {
+            val arr = kotlinx.serialization.json.Json.parseToJsonElement(
+                raw.substring(raw.indexOf('['), raw.lastIndexOf(']') + 1),
+            ) as? kotlinx.serialization.json.JsonArray
+            arr?.mapNotNull { (it as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull }
+        }.getOrNull().orEmpty()
+        return parsed
+            .map { it.trim().trim('«', '»', '.') }
+            .filter { it.length >= 3 && it !in stop && news.contains(it, ignoreCase = true) }
+            .distinct().take(n)
     }
 
     private suspend fun epaClientInfo(argumentsJson: String): String {
