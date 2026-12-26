@@ -37,6 +37,11 @@ fun RemoteImage(
                 header("User-Agent", "Mozilla/5.0 (X11; Linux x86_64)")
             }.readBytes()
             decodeBytesBitmap(bytes, maxSide)
+        }.onFailure {
+            // без лога «пустая плитка» неразличима с любой причиной (DNS/TLS/403/битый jpg)
+            com.in40.aichat.kmp.shared.util.AppLog.add(
+                "photo load fail: ${url.take(90)} — ${it.javaClass.simpleName}: ${it.message?.take(120)}",
+            )
         }.getOrNull()
     }
     val img = bmp

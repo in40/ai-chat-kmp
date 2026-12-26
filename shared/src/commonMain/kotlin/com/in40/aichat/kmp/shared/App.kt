@@ -1252,7 +1252,7 @@ private fun MessageRow(
                         color = Color.Black.copy(alpha = 0.55f),
                     ) {
                         Text(
-                            "${'$'}{pager.currentPage + 1} / ${'$'}{viewerImgs.size}",
+                            "${pager.currentPage + 1} / ${viewerImgs.size}",
                             color = Color.White,
                             style = MaterialTheme.typography.labelLarge,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -1293,7 +1293,7 @@ private fun MessageRow(
                         color = Color.Black.copy(alpha = 0.55f),
                     ) {
                         Text(
-                            "${'$'}{pager.currentPage + 1} / ${'$'}{answerPhotos.size}",
+                            "${pager.currentPage + 1} / ${answerPhotos.size}",
                             color = Color.White,
                             style = MaterialTheme.typography.labelLarge,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
