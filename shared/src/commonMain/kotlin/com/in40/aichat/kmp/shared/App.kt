@@ -323,13 +323,17 @@ private fun ChatScreen(
                 if (mode != 4) {
                     val info = listState.layoutInfo
                     val answerItem = info.visibleItemsInfo.firstOrNull { it.index == lastIdx }
-                    if (answerItem != null && answerItem.offset + answerItem.size >= info.viewportEndOffset) {
-                        if (mode == 5) {
-                            // «Заполнение сверху» (как в Claude): ответ заполнил экран —
-                            // его верхний край к верху, хвост дописывается за пределами видимого.
+                    if (mode == 5) {
+                        // «Заполнение сверху»: как только ответ появился — его верхний край
+                        // к верху экрана (вопрос помним, прибивать не надо), хвост растёт
+                        // за пределами видимого, вид больше не дёргается.
+                        if (answerItem != null) {
                             pinTop.value = false; following.value = false
                             listState.animateScrollToItem(lastIdx, 0)
-                        } else { pinTop.value = false; following.value = true }
+                        }
+                    } else if (answerItem != null &&
+                        answerItem.offset + answerItem.size >= info.viewportEndOffset) {
+                        pinTop.value = false; following.value = true
                     }
                 }
             } else if (following.value) {
