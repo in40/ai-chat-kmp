@@ -686,7 +686,9 @@ class ChatController(
                 runCatching {
                     // Память флоу короткая/не сессионная — контекст диалога подкладываем
                     // сами: последние реплики из нашей БД прямо в тексте вопроса.
-                    val hist = msgs.dropLast(1).takeLast(8)
+                    // msgs — сохранённая история БЕЗ текущего вопроса (он в trimmed),
+                    // drop(1) — сбросить системный промпт.
+                    val hist = msgs.drop(1).takeLast(8)
                         .filter { it.role == Role.USER || it.role == Role.ASSISTANT }
                         .joinToString("\n") { m ->
                             (if (m.role == Role.USER) "В: " else "О: ") +
@@ -695,6 +697,7 @@ class ChatController(
                     val iftQuery = if (hist.isBlank()) trimmed
                         else "Контекст предыдущих реплик диалога (для связности ответа):\n$hist\n\n" +
                             "Новый вопрос: $trimmed"
+                    AppLog.add("ИФТ: контекст ${'$'}{hist.length} симв., вопрос ${'$'}{trimmed.length}")
                     IftFrontendTools(LangflowClient(), dispatcher).run(
                         s.langflowUrl, langflowKeyFor(s), s.langflowFlowId, lfSession(sid),
                         iftQuery, toolDefs, { status -> _status.value = status },
