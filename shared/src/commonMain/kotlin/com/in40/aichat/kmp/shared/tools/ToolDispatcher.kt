@@ -156,7 +156,7 @@ class ToolDispatcher(
     internal fun parseTranslation(raw: String): String? {
         var t = raw.trim().lines().lastOrNull().orEmpty().trim()
         if (":" in t) t = t.substringAfterLast(":")
-        t = t.lowercase().trim().trim('.', ',', '!', '?', '"', ''', '`', '*', '#').trim()
+        t = t.lowercase().trim().trim('.', ',', '!', '?', '"', '\'', '`', '*', '#').trim()
         val words = t.split(Regex("\\s+")).filter { it.matches(Regex("[a-z\\-]{2,15}")) }
             .filterNot { it in setOf("thinking", "process", "answer", "translation", "photo", "photos", "image", "images", "the", "this", "query") }
         return words.take(3).joinToString(" ").takeIf { it.length in 2..40 }
