@@ -409,6 +409,30 @@ class ChatController(
         }
     }
 
+    /** Вызовы инструментов, напечатанные моделью как текст {"tool_calls": [...]}. */
+    private fun parseTextToolCalls(text: String): List<ToolCall> = runCatching {
+        val key = text.indexOf("\"tool_calls\"")
+        if (key < 0) return emptyList()
+        val start = text.lastIndexOf('{', key)
+        val end = text.lastIndexOf('}')
+        if (start < 0 || end <= start) return emptyList()
+        val json = kotlinx.serialization.json.Json
+        val obj = json.parseToJsonElement(text.substring(start, end + 1))
+            as? kotlinx.serialization.json.JsonObject ?: return emptyList()
+        val arr = obj["tool_calls"] as? kotlinx.serialization.json.JsonArray ?: return emptyList()
+        arr.mapIndexedNotNull { n, el ->
+            val o = el as? kotlinx.serialization.json.JsonObject ?: return@mapIndexedNotNull null
+            val f = o["function"] as? kotlinx.serialization.json.JsonObject
+                ?: return@mapIndexedNotNull null
+            val name = (f["name"] as? kotlinx.serialization.json.JsonPrimitive)?.content
+                ?: return@mapIndexedNotNull null
+            val args = (f["arguments"] as? kotlinx.serialization.json.JsonPrimitive)?.content ?: "{}"
+            val id = (o["id"] as? kotlinx.serialization.json.JsonPrimitive)?.content
+                ?: ("call_text_" + n)
+            ToolCall(id, name, args)
+        }
+    }.getOrDefault(emptyList())
+
     private fun automationLlm(): suspend (String, String) -> String {
         val s = settingsRepo.settings.value
         return { sys, prompt ->
@@ -717,7 +741,8 @@ class ChatController(
                 var round = 0
                 while (round < 4) {
                     round++
-                    val calls = mutableListOf<ToolCall>()
+                    val roundStart = answerBuf.length
+                    var calls = mutableListOf<ToolCall>()
                     client.streamChatFallback(
                         ChatRequest(
                             baseUrl = s.baseUrl,
@@ -741,6 +766,19 @@ class ChatController(
                             is ChatEvent.ToolCallReady -> calls.add(event.call)
                             ChatEvent.Done -> Unit
                             is ChatEvent.Failed -> if (mine()) _error.value = event.message
+                        }
+                    }
+                    // Резервная модель (122b) иногда печатает вызов инструмента ТЕКСТОМ
+                    // ({"tool_calls": [...]}) вместо штатного протокола — распознаём
+                    // и исполняем сами, иначе пользователь видит голый JSON.
+                    if (calls.isEmpty() && _error.value == null) {
+                        val textCalls = parseTextToolCalls(answerBuf.substring(roundStart))
+                        if (textCalls.isNotEmpty()) {
+                            AppLog.add("tool_calls текстом — исполняем: " +
+                                textCalls.joinToString { it.name })
+                            calls = textCalls.toMutableList()
+                            answerBuf.setLength(roundStart) // JSON-блоком ответ быть не должен
+                            if (mine()) _streamingText.value = answerBuf.toString()
                         }
                     }
                     if (calls.isEmpty() || _error.value != null) break
