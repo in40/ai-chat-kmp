@@ -666,9 +666,8 @@ class ChatController(
                         "картинками: " + dispatcher.photos.joinToString(" ") +
                         ". Не пиши, что не можешь показать изображения, — просто подпиши, что нашлось.)"
                     val i = msgs.indexOfLast { it.role == Role.USER }
-                    if (i >= 0) {
-                        val m = msgs[i]
-                        msgs = msgs.updated(i, m.copy(content = m.content + note))
+                    if (i >= 0) msgs = msgs.mapIndexed { j, m ->
+                        if (j == i) m.copy(content = m.content + note) else m
                     }
                 }
             }
