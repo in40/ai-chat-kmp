@@ -401,7 +401,7 @@ class ChatController(
             val req = ChatRequest(
                 s.baseUrl, s.apiKey, s.model,
                 listOf(ChatMessage(Role.SYSTEM, sys), ChatMessage(Role.USER, prompt)),
-                maxTokens = s.maxTokens,
+                maxTokens = 64, // перевод/классификация: длинные ответы не нужны, а 65536 тормозит вызов
             )
             client.streamChatFallback(req, backupReq(s, req))
                 .collect { ev -> if (ev is ChatEvent.Content) sb.append(ev.text) }

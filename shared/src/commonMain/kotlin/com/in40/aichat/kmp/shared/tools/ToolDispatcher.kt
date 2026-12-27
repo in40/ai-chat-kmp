@@ -87,25 +87,35 @@ class ToolDispatcher(
             Regex("(?i)\\b(фото|фотографии|фотография|картинки|картинку|картинка|изображения|изображение|найди|найти|покажи|погоди|погугли|пожалуйста|красивые|красивое)\\b"), " ",
         ).replace(Regex("\\s+"), " ").trim().ifEmpty { q }
         val variants = ArrayList<String>()
-        (llmModel ?: llmCall)?.let { call ->
-            runCatching {
-                call(
-                    "Ответь ОДНОЙ строкой: 1-3 слова на английском, что фотографируют по этому запросу. Без знаков препоясаний и пояснений.",
-                    clean,
-                ).trim().lines().firstOrNull().orEmpty()
-            }.getOrNull()?.lowercase()?.takeIf { it.length in 2..40 }?.let { variants.add(it) }
-        }
         variants.add(clean)
         variants.add(q)
         // 1) Openverse — CC-банк изображений с нормальным поиском по слову
         // (Bing по «хорёк фото» выдаёт мусор: голубь, блюдо, свинки).
         var found = ArrayList<String>()
+        val tried = ArrayList<String>()
         for (v in variants) {
             if (found.size >= n) break
+            tried += v
             found.addAll(openversePhotos(v, n).filterNot { it in found })
         }
+        // Русские падежные формы Openverse не понимает («жабы» → 0), но LLM-перевод
+        // дорог — зовём его только когда простыми запросами не набрали.
+        if (found.size < n) {
+            val en = (llmModel ?: llmCall)?.let { call ->
+                runCatching {
+                    call(
+                        "Ответь ОДНОЙ строкой: 1-3 слова на английском, что фотографируют по этому запросу. Без знаков препоясаний и пояснений.",
+                        clean,
+                    ).trim().lines().firstOrNull().orEmpty()
+                }.getOrNull()?.lowercase()?.takeIf { it.length in 2..40 }
+            }
+            if (en != null && en !in tried) {
+                tried += en
+                found.addAll(openversePhotos(en, n).filterNot { it in found })
+            }
+        }
         com.in40.aichat.kmp.shared.util.AppLog.add(
-            "photos_search: openverse=${found.size} (запросы: ${variants.joinToString()})",
+            "photos_search: openverse=${found.size} (запросы: ${tried.joinToString()})",
         )
         // 2) Bing Images: murl из HTML выдачи.
         if (found.size < n) {
