@@ -1554,6 +1554,21 @@ private fun SettingsScreen(
             field("max_tokens", saved.maxTokens.toString()) {
                 it.toIntOrNull()?.let { n -> upd { s -> s.copy(maxTokens = n) } }
             }
+            Text("История диалога в запросе", style = MaterialTheme.typography.titleSmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(saved.historyLimit == 0, { upd { it.copy(historyLimit = 0) } },
+                    { Text("Вся") })
+                FilterChip(saved.historyLimit == 64, { upd { it.copy(historyLimit = 64) } },
+                    { Text("64") })
+                FilterChip(saved.historyLimit == 32, { upd { it.copy(historyLimit = 32) } },
+                    { Text("32") })
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(saved.historyLimit == 16, { upd { it.copy(historyLimit = 16) } },
+                    { Text("16") })
+                FilterChip(saved.historyLimit == 8, { upd { it.copy(historyLimit = 8) } },
+                    { Text("8") })
+            }
             field("Системный промпт", saved.systemPrompt, lines = 6) { v -> upd { s -> s.copy(systemPrompt = v) } }
 
             Text("ИФТ (Langflow)", style = MaterialTheme.typography.titleSmall)

@@ -607,12 +607,15 @@ class ChatController(
                     ))
                 }
             }
-            // Бюджет контекста: последние 16 сообщений, каждое ≤4000, суммарно ≤40000 симв.
-            // (дайджесты на десятки килосимов иначе вытесняют весь диалог из окна модели).
+            // Бюджет контекста: окно из настроек (по умолчанию — вся история),
+            // каждое сообщение ≤4000 и суммарно ≤40000 симв. — скользящее окно
+            // с бюджетом (best practice: капать контекст, а не слать без лимита:
+            // дайджесты на десятки килосимов иначе вытесняют окно и роняют запрос).
+            val window = if (s.historyLimit <= 0) Int.MAX_VALUE else s.historyLimit
             msgs = run {
                 val kept = ArrayList<ChatMessage>()
                 var total = 0
-                for (m in msgs.drop(1).takeLast(16).asReversed()) {
+                for (m in msgs.drop(1).takeLast(window).asReversed()) {
                     val c = if (m.content.length > 4000) m.content.take(4000) + "…" else m.content
                     if (total + c.length > 40000) break
                     total += c.length
@@ -690,12 +693,12 @@ class ChatController(
                     // drop(1) — сбросить системный промпт.
                     // Окно широкое (16 реплик): цепочка коротких уточняющих вопросов
                     // вытесняла настоящую тему диалога за 8-сообщенный край.
-                    val hist = msgs.drop(1).takeLast(16)
+                    val hist = msgs.drop(1).takeLast(window)
                         .filter { it.role == Role.USER || it.role == Role.ASSISTANT }
                         .joinToString("\n") { m ->
                             (if (m.role == Role.USER) "В: " else "О: ") +
                                 m.content.substringBefore("\n\n[[").take(1000)
-                        }.take(14000)
+                        }.take(30000)
                     val iftQuery = if (hist.isBlank()) trimmed
                         else "Контекст предыдущих реплик диалога (для связности ответа):\n$hist\n\n" +
                             "Новый вопрос: $trimmed"

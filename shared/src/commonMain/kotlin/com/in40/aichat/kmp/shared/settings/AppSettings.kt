@@ -32,6 +32,8 @@ data class AppSettings(
     val streamLiveMarkdown: Boolean = true,
     /** Сколько компаний в сценарии «TOP-N» (кнопка на старте). */
     val digestDepth: Int = 2,
+    /** Сколько последних сообщений диалога слать в запрос (модели и флоу). 0 = вся история. */
+    val historyLimit: Int = 0,
     /** STT через Langflow-flow на langflow2 вместо прямого whisper-эндпоинта. */
     val sttUseFlow: Boolean = false,
     /** Потолок голосовой записи в секундах (лимит STT-эндпоинта). */
@@ -288,6 +290,7 @@ class SettingsRepository(private val store: SettingsStore) {
             "settings.streamLiveMarkdown" to b(settings.streamLiveMarkdown),
             "settings.sttUseFlow" to b(settings.sttUseFlow),
             "settings.digestDepth" to settings.digestDepth.toString(),
+            "settings.historyLimit" to settings.historyLimit.toString(),
             "settings.voiceMaxSeconds" to settings.voiceMaxSeconds.toString(),
             "settings.defaultSendToModel" to b(settings.defaultSendToModel),
             "settings.ttsVoice" to settings.ttsVoice,
@@ -368,6 +371,7 @@ class SettingsRepository(private val store: SettingsStore) {
             streamLiveMarkdown = bl("settings.streamLiveMarkdown", true),
             sttUseFlow = bl("settings.sttUseFlow", false),
             digestDepth = i("settings.digestDepth", 2),
+            historyLimit = i("settings.historyLimit", 0),
             voiceMaxSeconds = i("settings.voiceMaxSeconds", 60),
             defaultSendToModel = bl("settings.defaultSendToModel", false),
             ttsVoice = s("settings.ttsVoice", "irina"),
