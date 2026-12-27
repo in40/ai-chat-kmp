@@ -678,7 +678,7 @@ class ChatController(
                         tunnel = tunnel,
                         system = s.systemPrompt,
                     )
-                }.onSuccess { if (mine()) { _streamingText.value = it }; ttsHooks?.onDelta(it) }
+                }.onSuccess { if (mine()) { answerBuf.append(it); _streamingText.value = it }; ttsHooks?.onDelta(it) }
                     .onFailure { if (mine()) _error.value = it.message }
             } else {
                 AppLog.add("send → внешняя модель ${s.baseUrl} model=${s.model}")
