@@ -688,12 +688,14 @@ class ChatController(
                     // сами: последние реплики из нашей БД прямо в тексте вопроса.
                     // msgs — сохранённая история БЕЗ текущего вопроса (он в trimmed),
                     // drop(1) — сбросить системный промпт.
-                    val hist = msgs.drop(1).takeLast(8)
+                    // Окно широкое (16 реплик): цепочка коротких уточняющих вопросов
+                    // вытесняла настоящую тему диалога за 8-сообщенный край.
+                    val hist = msgs.drop(1).takeLast(16)
                         .filter { it.role == Role.USER || it.role == Role.ASSISTANT }
                         .joinToString("\n") { m ->
                             (if (m.role == Role.USER) "В: " else "О: ") +
-                                m.content.substringBefore("\n\n[[").take(700)
-                        }
+                                m.content.substringBefore("\n\n[[").take(1000)
+                        }.take(14000)
                     val iftQuery = if (hist.isBlank()) trimmed
                         else "Контекст предыдущих реплик диалога (для связности ответа):\n$hist\n\n" +
                             "Новый вопрос: $trimmed"
