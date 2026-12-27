@@ -158,7 +158,7 @@ class ToolDispatcher(
         if (":" in t) t = t.substringAfterLast(":")
         t = t.lowercase().trim().trim('.', ',', '!', '?', '"', '\'', '`', '*', '#').trim()
         val words = t.split(Regex("\\s+")).filter { it.matches(Regex("[a-z\\-]{2,15}")) }
-            .filterNot { it in setOf("thinking", "process", "answer", "translation", "photo", "photos", "image", "images", "the", "this", "query") }
+            .filterNot { it in setOf("thinking", "process", "answer", "translation", "translate", "english", "words", "word", "input", "output", "subject", "object", "term", "photo", "photos", "image", "images", "picture", "pictures", "the", "this", "that", "query", "request") }
         return words.take(3).joinToString(" ").takeIf { it.length in 2..40 }
     }
 

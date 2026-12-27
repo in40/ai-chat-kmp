@@ -657,6 +657,16 @@ class ChatController(
                 runCatching {
                     dispatcher.execute(ToolDispatcher.TOOL_PHOTOS, "{\"query\":\"$q\",\"count\":\"4\"}")
                 }
+                if (dispatcher.photos.isNotEmpty()) {
+                    // Модель должна знать, что фото уже есть: иначе честно жалуется,
+                    // что «не может показать изображения», хотя блок [[ФОТО]] под ответом.
+                    msgs += ChatMessage(
+                        Role.SYSTEM,
+                        "ПРИЛОЖЕНИЕ УЖЕ НАШЛО ФОТО по запросу пользователя, они будут показаны " +
+                            "пользователю картинками: " + dispatcher.photos.joinToString(" ") +
+                            ". Не пиши «не могу показать изображения» — просто кратко подпиши, что нашлось.",
+                    )
+                }
             }
             if (mode == "flow") {
                 // ИФТ: Frontend Tools поверх Langflow-флоу (tool-цикл ≤5 раундов).
