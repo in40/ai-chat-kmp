@@ -104,14 +104,19 @@ class ToolDispatcher(
             val en = (llmModel ?: llmCall)?.let { call ->
                 runCatching {
                     call(
-                        "Ответь ОДНОЙ строкой: 1-3 слова на английском, что фотографируют по этому запросу. Без знаков препоясаний и пояснений.",
+                        "Переведи на английский только объект съёмки, одной строкой из 1-3 слов, " +
+                            "без пояснений. Примеры: фото хорька -> ferret; фото жабы -> toad; " +
+                            "лапки котёнка -> kitten paws.",
                         clean,
-                    ).trim().lines().firstOrNull().orEmpty()
-                }.getOrNull()?.lowercase()?.takeIf { it.length in 2..40 }
+                    ).orEmpty()
+                }.getOrNull()?.let { parseTranslation(it) }
             }
             if (en != null && en !in tried) {
                 tried += en
                 found.addAll(openversePhotos(en, n).filterNot { it in found })
+                if (found.size < n) {
+                    found.addAll(bingPhotos(en, n).filterNot { it in found }.take(n - found.size))
+                }
             }
         }
         com.in40.aichat.kmp.shared.util.AppLog.add(
@@ -141,6 +146,20 @@ class ToolDispatcher(
         photos += found
         return "Найдены фото — прямые ссылки на изображения (приложение покажет их картинками):\n" +
             found.joinToString("\n") { "- $it" }
+    }
+
+    /**
+     * Разбор ответа переводчика: модели (особенно с reasoning) возвращают «thinking
+     * process: …», «Answer: toads» и т.п. Берём последнюю строку после «:», оставляем
+     * только латиницу; мусор («thinking process») отсекаем.
+     */
+    internal fun parseTranslation(raw: String): String? {
+        var t = raw.trim().lines().lastOrNull().orEmpty().trim()
+        if (":" in t) t = t.substringAfterLast(":")
+        t = t.lowercase().trim().trim('.', ',', '!', '?', '"', ''', '`', '*', '#').trim()
+        val words = t.split(Regex("\\s+")).filter { it.matches(Regex("[a-z\\-]{2,15}")) }
+            .filterNot { it in setOf("thinking", "process", "answer", "translation", "photo", "photos", "image", "images", "the", "this", "query") }
+        return words.take(3).joinToString(" ").takeIf { it.length in 2..40 }
     }
 
     /** Openverse API: прямые URL картинок по слову, без ключа. */
