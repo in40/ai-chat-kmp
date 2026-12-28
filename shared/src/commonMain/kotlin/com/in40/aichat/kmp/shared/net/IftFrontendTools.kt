@@ -141,9 +141,12 @@ class IftFrontendTools(
         if (arr != null) {
             arr.mapNotNull { e ->
                 val c = e as? JsonObject ?: return@mapNotNull null
-                val n = (c["name"] ?: c["tool"])?.jsonPrimitive?.contentOrNull.orEmpty()
+                // OpenAI-форма вложенная: {"id","type","function":{"name","arguments"}} —
+                // без разворота массив не распознавался и уезжал в ответ голым JSON.
+                val c0 = (c["function"] as? JsonObject) ?: c
+                val n = (c0["name"] ?: c0["tool"])?.jsonPrimitive?.contentOrNull.orEmpty()
                 if (n.isBlank()) return@mapNotNull null
-                FlowToolCall(idOf(c), n, argsOf(c))
+                FlowToolCall(idOf(c), n, argsOf(c0))
             }.takeIf { it.isNotEmpty() }
         } else {
             val n = (o["name"] ?: o["tools"] ?: o["tool"])?.jsonPrimitive?.contentOrNull
